@@ -6,9 +6,13 @@ Terraform for hosting the static site in `../weather-app-project/public/`.
 
 - **Never run `terraform apply`.** Run `plan`, show the diff, and stop. Applying is the
   operator's call.
-- **Region is `us-west-2`.** The only exception is the ACM certificate, which CloudFront
-  requires in `us-east-1` — that is what the `aws.us_east_1` provider alias is for. Do not
-  add a second root module for it.
+- **Region is `us-west-2`**, hardcoded in `providers.tf` and `versions.tf`. Do not reintroduce
+  a region variable — the backend block cannot reference one, so a variable lets the resources
+  and the state bucket drift into different regions.
+- **The `aws.us_east_1` alias is for the ACM certificate and nothing else.** CloudFront reads
+  certs only from `us-east-1` and fails with `InvalidViewerCertificate` otherwise, so this is
+  forced, not stylistic. Do not attach any other resource to that alias, and do not "fix" it
+  by moving the cert.
 - **The origin bucket stays private.** Access is via CloudFront OAC only. Do not enable S3
   website hosting or public-read ACLs.
 - **No long-lived AWS keys.** Deploy auth is GitHub OIDC (`deploy-iam.tf`).

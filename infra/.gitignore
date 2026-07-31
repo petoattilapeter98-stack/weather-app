@@ -13,3 +13,5 @@ backend.hcl
 
 # Saved plans may contain sensitive values
 *.tfplan
+
+*LICENSE*

@@ -27,10 +27,13 @@ stack that does not otherwise need one. The bucket is private with
 through an Origin Access Control, and the bucket policy is scoped by `AWS:SourceArn` to this
 one distribution.
 
-**Why the certificate has its own provider alias.** CloudFront only reads ACM certificates
-from `us-east-1`. The `aws.us_east_1` alias in `providers.tf` exists solely for
-`aws_acm_certificate` and its validation — a second provider is much less friction than a
-second root module.
+**Why the certificate is in `us-east-1` when everything else is `us-west-2`.** This is not a
+design choice and cannot be changed: CloudFront reads ACM certificates only from `us-east-1`,
+and rejects a cert ARN from any other region at apply time with `InvalidViewerCertificate`.
+The `aws.us_east_1` alias in `providers.tf` exists solely for `aws_acm_certificate` and its
+validation; nothing else may use it. The stack is otherwise single-region — the region is a
+literal in `providers.tf` and `versions.tf` rather than a variable, so the provider and the
+state backend cannot drift apart.
 
 **Why Terraform owns the hosted zone.** It works regardless of where the domain is registered:
 apply, then paste the `name_servers` output at your registrar. If you already have a zone for

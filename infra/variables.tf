@@ -19,12 +19,6 @@ variable "project_name" {
   }
 }
 
-variable "aws_region" {
-  description = "Region for everything except the ACM certificate, which is pinned to us-east-1."
-  type        = string
-  default     = "us-west-2"
-}
-
 variable "github_repo" {
   description = "owner/repo allowed to assume the deploy role via GitHub OIDC."
   type        = string

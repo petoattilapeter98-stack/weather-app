@@ -1,11 +1,11 @@
 # Copy to terraform.tfvars (gitignored) and fill in.
 
 # Required. The apex domain the site is served from — bare, no scheme.
-domain_name = "example.com"
+domain_name = "wisebeers.com"
 
-# Optional overrides; the defaults are usually right.
+# Optional overrides; the defaults are usually right. The region is not a
+# variable — the stack is us-west-2, set in providers.tf and versions.tf.
 # project_name         = "tata-weather"
-# aws_region           = "us-west-2"
 # github_repo          = "petoattilapeter98-stack/weather-app"
 # github_deploy_branch = "main"
 

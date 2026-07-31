@@ -1,13 +1,18 @@
+# Single region for the whole stack. Hardcoded rather than a variable so it
+# cannot drift out of step with the backend region in versions.tf, which is a
+# literal because backend blocks cannot reference variables.
 provider "aws" {
-  region = var.aws_region
+  region = "us-west-2"
 
   default_tags {
     tags = var.tags
   }
 }
 
-# CloudFront reads ACM certificates only from us-east-1, regardless of where the
-# rest of the stack lives. This alias exists solely for the certificate.
+# NOT a second region for the stack — a hard AWS constraint. CloudFront reads
+# ACM certificates only from us-east-1; a cert ARN from anywhere else is
+# rejected with InvalidViewerCertificate. Nothing but aws_acm_certificate and
+# its validation may use this alias. See dns.tf.
 provider "aws" {
   alias  = "us_east_1"
   region = "us-east-1"
