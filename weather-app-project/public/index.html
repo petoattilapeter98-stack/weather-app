@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tata Weather — 7-Day Forecast</title>
+    <meta
+      name="description"
+      content="The next seven days of weather for Tata, Hungary, in retro pixel art."
+    />
+    <link rel="icon" href="./assets/favicon.svg" type="image/svg+xml" />
+    <link rel="preload" href="./assets/fonts/press-start-2p.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="./styles/reset.css" />
+    <link rel="stylesheet" href="./styles/theme.css" />
+    <link rel="stylesheet" href="./styles/layout.css" />
+  </head>
+  <body>
+    <!--
+      Pixel-art sprite definitions.
+
+      Inlined per plan.md rather than shipped as separate files: same-document
+      <use> inherits the CSS palette, so sprites recolour with the theme, and
+      the page costs zero extra network requests.
+
+      Every sprite is drawn as grid-aligned <rect> blocks on a 16x16 viewBox,
+      so the pixels are real geometry and stay hard-edged at any scale.
+    -->
+    <svg class="sprite-defs" width="0" height="0" aria-hidden="true" focusable="false">
+      <defs>
+        <!-- Clear sky: blocky sun with eight rays -->
+        <symbol id="weather-clear" viewBox="0 0 16 16">
+          <g class="s-sun">
+            <rect x="7" y="0" width="2" height="2" />
+            <rect x="7" y="14" width="2" height="2" />
+            <rect x="0" y="7" width="2" height="2" />
+            <rect x="14" y="7" width="2" height="2" />
+            <rect x="2" y="2" width="2" height="2" />
+            <rect x="12" y="2" width="2" height="2" />
+            <rect x="2" y="12" width="2" height="2" />
+            <rect x="12" y="12" width="2" height="2" />
+            <rect x="6" y="4" width="4" height="8" />
+            <rect x="4" y="6" width="8" height="4" />
+            <rect x="5" y="5" width="6" height="6" />
+          </g>
+        </symbol>
+
+        <!-- Partly cloudy: sun peeking out from behind a cloud -->
+        <symbol id="weather-partly-cloudy" viewBox="0 0 16 16">
+          <g class="s-sun">
+            <rect x="4" y="0" width="2" height="1" />
+            <rect x="0" y="4" width="1" height="2" />
+            <rect x="1" y="1" width="1" height="1" />
+            <rect x="9" y="1" width="1" height="1" />
+            <rect x="3" y="2" width="4" height="4" />
+            <rect x="2" y="3" width="6" height="2" />
+            <rect x="4" y="1" width="2" height="6" />
+          </g>
+          <g class="s-cloud">
+            <rect x="4" y="9" width="11" height="4" />
+            <rect x="6" y="7" width="4" height="2" />
+            <rect x="9" y="8" width="4" height="1" />
+          </g>
+          <rect class="s-cloud-dark" x="5" y="13" width="9" height="1" />
+        </symbol>
+
+        <!-- Overcast: two stacked cloud banks, no sky showing -->
+        <symbol id="weather-cloudy" viewBox="0 0 16 16">
+          <g class="s-cloud-dark">
+            <rect x="1" y="4" width="11" height="4" />
+            <rect x="3" y="2" width="5" height="2" />
+          </g>
+          <g class="s-cloud">
+            <rect x="3" y="8" width="12" height="4" />
+            <rect x="5" y="6" width="5" height="2" />
+            <rect x="9" y="7" width="4" height="1" />
+          </g>
+          <rect class="s-cloud-dark" x="4" y="12" width="10" height="1" />
+        </symbol>
+
+        <!-- Fog: cloud above drifting, offset fog bars -->
+        <symbol id="weather-fog" viewBox="0 0 16 16">
+          <g class="s-cloud-dark">
+            <rect x="2" y="2" width="12" height="3" />
+            <rect x="4" y="1" width="6" height="1" />
+          </g>
+          <g class="s-fog">
+            <rect x="1" y="7" width="13" height="2" />
+            <rect x="3" y="10" width="12" height="2" />
+            <rect x="2" y="13" width="10" height="2" />
+          </g>
+        </symbol>
+
+        <!-- Rain: cloud with falling droplets -->
+        <symbol id="weather-rain" viewBox="0 0 16 16">
+          <g class="s-cloud">
+            <rect x="2" y="3" width="12" height="4" />
+            <rect x="4" y="1" width="5" height="2" />
+            <rect x="8" y="2" width="4" height="1" />
+          </g>
+          <rect class="s-cloud-dark" x="3" y="7" width="10" height="1" />
+          <g class="s-rain">
+            <rect x="3" y="9" width="2" height="3" />
+            <rect x="7" y="10" width="2" height="3" />
+            <rect x="11" y="9" width="2" height="3" />
+            <rect x="5" y="13" width="2" height="2" />
+            <rect x="9" y="14" width="2" height="2" />
+          </g>
+        </symbol>
+
+        <!-- Snow: cloud with falling flakes drawn as plus-shapes -->
+        <symbol id="weather-snow" viewBox="0 0 16 16">
+          <g class="s-cloud">
+            <rect x="2" y="3" width="12" height="4" />
+            <rect x="4" y="1" width="5" height="2" />
+            <rect x="8" y="2" width="4" height="1" />
+          </g>
+          <rect class="s-cloud-dark" x="3" y="7" width="10" height="1" />
+          <g class="s-snow">
+            <rect x="3" y="10" width="3" height="1" />
+            <rect x="4" y="9" width="1" height="3" />
+            <rect x="7" y="12" width="3" height="1" />
+            <rect x="8" y="11" width="1" height="3" />
+            <rect x="11" y="10" width="3" height="1" />
+            <rect x="12" y="9" width="1" height="3" />
+          </g>
+        </symbol>
+
+        <!-- Thunderstorm: dark cloud with a lightning bolt staircase -->
+        <symbol id="weather-thunderstorm" viewBox="0 0 16 16">
+          <g class="s-cloud-dark">
+            <rect x="2" y="2" width="12" height="4" />
+            <rect x="4" y="1" width="5" height="1" />
+            <rect x="3" y="6" width="10" height="1" />
+          </g>
+          <g class="s-bolt">
+            <rect x="10" y="8" width="3" height="2" />
+            <rect x="8" y="10" width="3" height="2" />
+            <rect x="6" y="12" width="3" height="2" />
+            <rect x="5" y="14" width="2" height="1" />
+          </g>
+        </symbol>
+
+        <!-- Unknown: the FR-011 fallback — a neutral question mark -->
+        <symbol id="weather-unknown" viewBox="0 0 16 16">
+          <g class="s-muted">
+            <rect x="5" y="3" width="5" height="2" />
+            <rect x="4" y="4" width="1" height="2" />
+            <rect x="9" y="4" width="2" height="3" />
+            <rect x="7" y="7" width="3" height="2" />
+            <rect x="7" y="9" width="2" height="2" />
+            <rect x="7" y="13" width="2" height="2" />
+          </g>
+        </symbol>
+      </defs>
+    </svg>
+
+    <div class="frame">
+      <header class="masthead">
+        <h1 class="masthead__title">Tata Weather</h1>
+        <p class="masthead__location">Tata, Hungary</p>
+        <p class="masthead__subtitle">The next 7 days</p>
+      </header>
+
+      <main
+        id="forecast-root"
+        class="state"
+        aria-live="polite"
+        aria-busy="true"
+      ></main>
+
+      <footer class="colophon">
+        <p>
+          Weather data by
+          <a href="https://open-meteo.com/" rel="noopener noreferrer">Open-Meteo</a>
+        </p>
+      </footer>
+    </div>
+
+    <script type="module" src="./scripts/main.js"></script>
+  </body>
+</html>
