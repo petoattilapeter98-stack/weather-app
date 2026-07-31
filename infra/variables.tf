@@ -53,7 +53,16 @@ variable "create_github_oidc_provider" {
 }
 
 variable "tags" {
-  description = "Extra tags merged into the defaults applied to every resource."
+  description = <<-EOT
+    Applied to every taggable resource in the stack via provider default_tags.
+    Setting this in terraform.tfvars replaces the map wholesale rather than
+    merging, so repeat these three keys if you add a fourth.
+  EOT
   type        = map(string)
-  default     = {}
+
+  default = {
+    Project = "Weather_App"
+    Owner   = "Peter_Peto"
+    Email   = "petoattilapeter98@gmail.com"
+  }
 }

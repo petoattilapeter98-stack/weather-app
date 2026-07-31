@@ -2,7 +2,7 @@ provider "aws" {
   region = var.aws_region
 
   default_tags {
-    tags = local.tags
+    tags = var.tags
   }
 }
 
@@ -13,19 +13,8 @@ provider "aws" {
   region = "us-east-1"
 
   default_tags {
-    tags = local.tags
+    tags = var.tags
   }
 }
 
 data "aws_caller_identity" "current" {}
-
-locals {
-  tags = merge(
-    {
-      Project   = var.project_name
-      ManagedBy = "terraform"
-      Source    = "infra/"
-    },
-    var.tags,
-  )
-}

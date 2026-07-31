@@ -11,3 +11,12 @@ domain_name = "example.com"
 
 # Set to false if this AWS account already has a GitHub OIDC provider.
 # create_github_oidc_provider = true
+
+# Replaces the default tag set wholesale — list every tag you want, not just
+# the new ones.
+# tags = {
+#   Project = "Weather_App"
+#   Owner   = "Peter_Peto"
+#   Email   = "petoattilapeter98@gmail.com"
+#   CostCentre = "personal"
+# }
