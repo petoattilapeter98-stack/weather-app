@@ -8,6 +8,22 @@ variable "domain_name" {
   }
 }
 
+variable "hosted_zone_id" {
+  description = <<-EOT
+    Id of the EXISTING Route 53 hosted zone the domain is delegated to — the one
+    Route 53 Registrar created at registration, not a new one. Find it with:
+      aws route53 list-hosted-zones-by-name --dns-name <domain>
+    and cross-check that its NS record set matches `dig NS <domain>`. Picking the
+    wrong zone means ACM validation records go somewhere nothing resolves.
+  EOT
+  type        = string
+
+  validation {
+    condition     = can(regex("^Z[A-Z0-9]+$", var.hosted_zone_id))
+    error_message = "hosted_zone_id must be a bare zone id like Z1D633PJN98FT9, without the /hostedzone/ prefix."
+  }
+}
+
 variable "project_name" {
   description = "Name prefix for resources. Must be S3-bucket-name safe."
   type        = string

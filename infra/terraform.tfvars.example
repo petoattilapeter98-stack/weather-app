@@ -3,6 +3,13 @@
 # Required. The apex domain the site is served from — bare, no scheme.
 domain_name = "wisebeers.com"
 
+# Required. The EXISTING hosted zone the domain is delegated to. Do not create a
+# new one — its nameservers would not match the domain's delegation and ACM
+# validation would hang forever.
+#   aws route53 list-hosted-zones-by-name --dns-name wisebeers.com \
+#     --query 'HostedZones[].{id:Id,name:Name}'
+hosted_zone_id = "Z0123456789ABCDEFGHIJ"
+
 # Optional overrides; the defaults are usually right. The region is not a
 # variable — the stack is us-west-2, set in providers.tf and versions.tf.
 # project_name         = "tata-weather"

@@ -1,6 +1,10 @@
 output "name_servers" {
-  description = "Set these as the nameservers for the domain at your registrar. Nothing resolves until you do."
-  value       = aws_route53_zone.site.name_servers
+  description = <<-EOT
+    Nameservers of the zone this stack writes into. These must match the output of
+    `dig NS <domain>`. If they do not, the domain is delegated somewhere else and
+    ACM validation will hang — check hosted_zone_id.
+  EOT
+  value       = data.aws_route53_zone.site.name_servers
 }
 
 output "site_url" {

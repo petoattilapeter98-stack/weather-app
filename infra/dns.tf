@@ -1,9 +1,14 @@
-# Terraform owns the hosted zone. After the first apply, copy the name_servers
-# output to your registrar's nameserver settings — that is the step that makes
-# the domain resolve, and nothing works until it propagates.
-resource "aws_route53_zone" "site" {
-  name    = var.domain_name
-  comment = "Managed by terraform in infra/ — ${var.project_name}"
+# The hosted zone is an input, not something this config creates. Route 53
+# Registrar makes a zone automatically when you register a domain and delegates
+# the domain to it. Creating a second zone for the same name produces a zone
+# with different nameservers that nothing on the internet points at, so records
+# written into it — including the ACM validation CNAME — never resolve and
+# certificate validation hangs until it times out.
+#
+# Selected by id, not by name: while a duplicate zone exists a name lookup is
+# ambiguous and fails the plan.
+data "aws_route53_zone" "site" {
+  zone_id = var.hosted_zone_id
 }
 
 resource "aws_acm_certificate" "site" {
@@ -26,7 +31,7 @@ resource "aws_route53_record" "cert_validation" {
     }
   }
 
-  zone_id         = aws_route53_zone.site.zone_id
+  zone_id         = data.aws_route53_zone.site.zone_id
   name            = each.value.name
   type            = each.value.type
   records         = [each.value.record]
@@ -43,7 +48,7 @@ resource "aws_acm_certificate_validation" "site" {
 }
 
 resource "aws_route53_record" "apex_a" {
-  zone_id = aws_route53_zone.site.zone_id
+  zone_id = data.aws_route53_zone.site.zone_id
   name    = var.domain_name
   type    = "A"
 
@@ -55,7 +60,7 @@ resource "aws_route53_record" "apex_a" {
 }
 
 resource "aws_route53_record" "apex_aaaa" {
-  zone_id = aws_route53_zone.site.zone_id
+  zone_id = data.aws_route53_zone.site.zone_id
   name    = var.domain_name
   type    = "AAAA"
 

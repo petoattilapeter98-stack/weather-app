@@ -33,6 +33,13 @@ terraform validate
 
 ## Gotchas that have already bitten
 
+- **Never create an `aws_route53_zone` for the site domain.** Route 53 Registrar already made
+  one and the domain is delegated to it. A second zone for the same name gets different
+  nameservers, so the ACM validation CNAME written into it never resolves publicly and
+  `aws_acm_certificate_validation` hangs until it times out. This cost a failed apply once.
+  The zone is an input: `var.hosted_zone_id`, selected by id because a by-name lookup is
+  ambiguous whenever a duplicate exists.
+
 - The CSP in `cdn.tf` must keep `connect-src https://api.open-meteo.com` — that is the API the
   page fetches from in `../weather-app-project/public/scripts/weather-api.js`. Dropping it
   breaks the site silently in the browser console.

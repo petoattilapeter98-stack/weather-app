@@ -35,10 +35,20 @@ validation; nothing else may use it. The stack is otherwise single-region — th
 literal in `providers.tf` and `versions.tf` rather than a variable, so the provider and the
 state backend cannot drift apart.
 
-**Why Terraform owns the hosted zone.** It works regardless of where the domain is registered:
-apply, then paste the `name_servers` output at your registrar. If you already have a zone for
-this domain, replace `aws_route53_zone.site` in `dns.tf` with a `data` source, or import the
-existing zone.
+**Why the hosted zone is an input rather than a Terraform-managed resource.** Route 53
+Registrar creates a hosted zone when you register a domain and delegates the domain to *that*
+zone. Nothing stops you creating a second zone with the same name, but it gets a different set
+of nameservers that no one on the internet points at — so records written into it, including
+the ACM validation CNAME, never resolve, and `aws_acm_certificate_validation` hangs until it
+times out. The zone is therefore selected by `hosted_zone_id`, by id rather than by name
+because a name lookup is ambiguous while a duplicate zone exists.
+
+Sanity check before applying — these two must agree:
+
+```bash
+dig +short NS your-domain.example
+aws route53 get-hosted-zone --id "$(terraform output -raw ...)" --query 'DelegationSet.NameServers'
+```
 
 **Why a strict CSP.** `public/index.html` has no inline `<script>` or `<style>` — one
 `src`-based module tag and that is all — so nothing needs `unsafe-inline`. The one non-`self`
@@ -90,11 +100,13 @@ terraform apply
 `apply` will pause for several minutes on `aws_acm_certificate_validation` and again on the
 CloudFront distribution. That is normal.
 
-**4. Delegate the domain.** Copy the four values from the `name_servers` output into your
-registrar's nameserver settings. Propagation is usually minutes but can take up to 48 hours.
+**4. Confirm delegation.** The `name_servers` output must match what the domain actually
+delegates to. If they differ, `hosted_zone_id` points at the wrong zone and certificate
+validation will hang.
 
 ```bash
-dig +short NS your-domain.example    # should return the AWS nameservers
+dig +short NS your-domain.example
+terraform output name_servers
 ```
 
 ## Deploying the site
