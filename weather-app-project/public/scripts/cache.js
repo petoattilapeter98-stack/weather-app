@@ -9,8 +9,13 @@
  * degrade to a miss, never to an error the visitor can see.
  */
 
-export const CACHE_KEY = 'tata-weather-forecast-v1';
-export const SCHEMA_VERSION = 1;
+// Bumped to v2 when days gained their `detail` object. A v1 entry has no
+// detail, so serving it would show nine dashes for up to the full TTL — data
+// that exists upstream but was cached before the feature shipped. The version
+// check below discards those entries instead, which is why no migration code
+// exists here (research R6).
+export const CACHE_KEY = 'tata-weather-forecast-v2';
+export const SCHEMA_VERSION = 2;
 export const TTL_MS = 30 * 60 * 1000;
 
 const FORECAST_DAYS = 7;

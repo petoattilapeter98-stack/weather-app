@@ -1,6 +1,8 @@
 # Tata Weather
 
 A seven-day weather forecast for **Tata, Hungary**, drawn in retro pixel art.
+Pick any day to see its detail — feels-like temperatures, rain, wind, UV, and
+sunrise/sunset — in a table below the forecast bar.
 
 One static page. No framework, no bundler, no build step, and zero dependencies —
 what you edit in `public/` is exactly what gets deployed.
@@ -36,13 +38,18 @@ pure static site with no backend and nowhere for a secret to leak. The response
 is normalised into exactly seven days, cached in `localStorage` for 30 minutes,
 and rendered as pixel-art sprites chosen from the day's WMO weather code.
 
+Each day's detail values ride along in that same request, so switching between
+days costs no network call at all — the whole week's detail is already in
+memory by the time the page has painted.
+
 ```text
 public/                 the deployable artifact — upload this directory as-is
 ├── index.html          the page, plus the eight sprites as inline <symbol> defs
 ├── styles/             reset, retro theme (palette + pixel font), layout
 ├── scripts/
 │   ├── weather-codes.js  WMO code -> sprite category + label   (pure)
-│   ├── format.js         weekday / date / temperature strings  (pure)
+│   ├── format.js         date / temperature / wind / time strings  (pure)
+│   ├── selection.js      which day is selected, incl. rollover   (pure)
 │   ├── weather-api.js    fetch + normalise the forecast
 │   ├── cache.js          localStorage with a 30-minute TTL
 │   ├── render.js         DOM for the loading / ready / error states
@@ -59,11 +66,14 @@ impure modules stay deliberately thin.
 
 ## Specification
 
-Design documents live in
-[`specs/001-tata-weather-forecast/`](specs/001-tata-weather-forecast/) — the
-spec, the implementation plan, research decisions with rejected alternatives,
-the data model, the API and module contracts, and a quickstart with nine
-validation scenarios.
+Design documents live in `specs/`, one directory per feature — the spec, the
+implementation plan, research decisions with rejected alternatives, the data
+model, the API and module contracts, and a quickstart of validation scenarios.
+
+- [`001-tata-weather-forecast/`](specs/001-tata-weather-forecast/) — the
+  seven-day pixel-art page
+- [`002-daily-forecast-detail/`](specs/002-daily-forecast-detail/) — the
+  selected-day detail table
 
 Project principles are in
 [`.specify/memory/constitution.md`](.specify/memory/constitution.md). The load-bearing

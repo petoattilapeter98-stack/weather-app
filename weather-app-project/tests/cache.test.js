@@ -34,7 +34,20 @@ function makeForecastSet(fetchedAt = NOW) {
       condition: { category: 'clear', label: 'Clear sky', spriteId: 'weather-clear' },
       tempMax: 30,
       tempMin: 20,
-      isAvailable: true
+      isAvailable: true,
+      // A deliberate mix: a real zero, a real value, and an absent one, so the
+      // round-trip test proves JSON preserves all three distinctly.
+      detail: {
+        apparentMax: 29,
+        apparentMin: 18,
+        precipChance: 0,
+        precipAmount: 0,
+        windSpeedMax: 12,
+        windDirection: 150,
+        uvIndexMax: null,
+        sunrise: '05:22',
+        sunset: '20:23'
+      }
     }))
   };
 }
@@ -219,5 +232,80 @@ describe('cache reads are defensive — a bad entry is a miss, never an error', 
     delete globalThis.localStorage;
     assert.equal(readCache(NOW), null);
     assert.equal(readStaleCache(), null);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 002 — schema v2.
+//
+// Days now carry a `detail` object. A v1 entry has none, so reading it would
+// show nine dashes for up to the full TTL — data that exists upstream but was
+// cached before the feature shipped. Bumping the version discards those
+// entries instead, which is the migration mechanism this module was built
+// around (research R6).
+// ---------------------------------------------------------------------------
+
+describe('cache schema version (002)', () => {
+  test('is version 2 under a v2 key', () => {
+    assert.equal(SCHEMA_VERSION, 2);
+    assert.equal(CACHE_KEY, 'tata-weather-forecast-v2');
+  });
+
+  test('a v1 entry under the old key is invisible to the reader', () => {
+    const v1Days = makeForecastSet().days.map((day) => {
+      const { detail, ...withoutDetail } = day;
+      return withoutDetail;
+    });
+
+    globalThis.localStorage = makeStorage({
+      'tata-weather-forecast-v1': JSON.stringify({
+        schemaVersion: 1,
+        expiresAt: NOW + TTL_MS,
+        forecastSet: { ...makeForecastSet(), days: v1Days }
+      })
+    });
+
+    assert.equal(readCache(NOW), null, 'fresh v1 entry must not be served');
+    assert.equal(readStaleCache(), null, 'stale v1 entry must not be served either');
+  });
+
+  test('a v1-shaped entry sitting under the v2 key is rejected on version', () => {
+    // Belt and braces: even if a key collision happened, the version check
+    // alone must discard it.
+    seed({
+      schemaVersion: 1,
+      expiresAt: NOW + TTL_MS,
+      forecastSet: makeForecastSet()
+    });
+
+    assert.equal(readCache(NOW), null);
+    assert.equal(readStaleCache(), null);
+  });
+
+  test('a round trip preserves the detail object on every day', () => {
+    const storage = makeStorage();
+    globalThis.localStorage = storage;
+
+    const set = makeForecastSet();
+    writeCache(set);
+
+    const readBack = readCache(NOW);
+    assert.notEqual(readBack, null);
+    assert.equal(readBack.days.length, 7);
+    for (const day of readBack.days) {
+      assert.notEqual(day.detail, null);
+      assert.equal(day.detail.precipChance, 0, 'a zero must survive the JSON round trip');
+      assert.equal(day.detail.sunrise, '05:22');
+      assert.equal(day.detail.uvIndexMax, null, 'a null must survive as null');
+    }
+  });
+
+  test('writes under the v2 key and nowhere else', () => {
+    const storage = makeStorage();
+    globalThis.localStorage = storage;
+
+    writeCache(makeForecastSet());
+
+    assert.deepEqual([...storage._store.keys()], ['tata-weather-forecast-v2']);
   });
 });

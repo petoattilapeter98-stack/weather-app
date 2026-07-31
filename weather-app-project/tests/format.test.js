@@ -6,6 +6,12 @@ import {
   dateLabel,
   temperatureLabel,
   lastUpdatedLabel,
+  percentLabel,
+  precipitationLabel,
+  windSpeedLabel,
+  windDirectionLabel,
+  uvIndexLabel,
+  clockLabel,
   NO_VALUE
 } from '../public/scripts/format.js';
 
@@ -125,5 +131,172 @@ describe('lastUpdatedLabel', () => {
 
   test('tolerates a clock skew that puts the fetch slightly in the future', () => {
     assert.match(lastUpdatedLabel(now + 5 * 1000, now), /just now/i);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 002 — selected-day detail formatters.
+//
+// The rule every one of these shares: 0 is data, null is absence. Rendering a
+// real "0 mm" as "–" would tell a visitor we have no forecast when in fact we
+// forecast no rain.
+// ---------------------------------------------------------------------------
+
+const UNUSABLE = [null, undefined, Number.NaN, Infinity, -Infinity, '', 'x', {}, []];
+
+describe('percentLabel', () => {
+  test('renders a whole-number percentage', () => {
+    assert.equal(percentLabel(60), '60%');
+    assert.equal(percentLabel(100), '100%');
+    assert.equal(percentLabel(5.4), '5%');
+    assert.equal(percentLabel(5.6), '6%');
+  });
+
+  test('renders a genuine zero as data, not as missing', () => {
+    assert.equal(percentLabel(0), '0%');
+  });
+
+  test('returns the no-value token for unusable input', () => {
+    for (const bad of UNUSABLE) {
+      assert.equal(percentLabel(bad), NO_VALUE);
+    }
+  });
+});
+
+describe('precipitationLabel', () => {
+  test('renders millimetres with one decimal where useful', () => {
+    assert.equal(precipitationLabel(2.4), '2.4 mm');
+    assert.equal(precipitationLabel(12), '12 mm');
+  });
+
+  test('renders a genuine zero as data, not as missing', () => {
+    assert.equal(precipitationLabel(0), '0 mm');
+  });
+
+  test('returns the no-value token for unusable input', () => {
+    for (const bad of UNUSABLE) {
+      assert.equal(precipitationLabel(bad), NO_VALUE);
+    }
+  });
+});
+
+describe('windSpeedLabel', () => {
+  test('rounds to whole km/h', () => {
+    assert.equal(windSpeedLabel(13.7), '14 km/h');
+    assert.equal(windSpeedLabel(22.0), '22 km/h');
+  });
+
+  test('renders calm as zero, not as missing', () => {
+    assert.equal(windSpeedLabel(0), '0 km/h');
+  });
+
+  test('returns the no-value token for unusable input', () => {
+    for (const bad of UNUSABLE) {
+      assert.equal(windSpeedLabel(bad), NO_VALUE);
+    }
+  });
+});
+
+describe('windDirectionLabel', () => {
+  test('maps degrees onto the 8-point compass', () => {
+    assert.equal(windDirectionLabel(0), 'N');
+    assert.equal(windDirectionLabel(45), 'NE');
+    assert.equal(windDirectionLabel(90), 'E');
+    assert.equal(windDirectionLabel(135), 'SE');
+    assert.equal(windDirectionLabel(180), 'S');
+    assert.equal(windDirectionLabel(225), 'SW');
+    assert.equal(windDirectionLabel(270), 'W');
+    assert.equal(windDirectionLabel(315), 'NW');
+  });
+
+  test('wraps 360 back to north', () => {
+    assert.equal(windDirectionLabel(360), 'N');
+    assert.equal(windDirectionLabel(359), 'N');
+  });
+
+  test('rounds to the nearest point', () => {
+    assert.equal(windDirectionLabel(150), 'SE');
+    assert.equal(windDirectionLabel(22), 'N');
+    assert.equal(windDirectionLabel(23), 'NE');
+  });
+
+  test('returns the no-value token for unusable input', () => {
+    for (const bad of UNUSABLE) {
+      assert.equal(windDirectionLabel(bad), NO_VALUE);
+    }
+  });
+});
+
+describe('uvIndexLabel', () => {
+  test('renders the index with no unit', () => {
+    assert.equal(uvIndexLabel(6.7), '6.7');
+    assert.equal(uvIndexLabel(7), '7');
+  });
+
+  test('renders a genuine zero as data, not as missing', () => {
+    assert.equal(uvIndexLabel(0), '0');
+  });
+
+  test('returns the no-value token for unusable input', () => {
+    for (const bad of UNUSABLE) {
+      assert.equal(uvIndexLabel(bad), NO_VALUE);
+    }
+  });
+});
+
+describe('clockLabel', () => {
+  test('slices the local HH:MM out of an ISO local datetime', () => {
+    assert.equal(clockLabel('2026-07-31T05:22'), '05:22');
+    assert.equal(clockLabel('2026-07-31T20:23'), '20:23');
+    assert.equal(clockLabel('2026-08-06T05:30:00'), '05:30');
+  });
+
+  test('does not shift with the visitor timezone', () => {
+    // The whole point of slicing rather than parsing: the API already did
+    // the conversion to Tata local time (research R5).
+    const original = process.env.TZ;
+    try {
+      for (const zone of ['Pacific/Honolulu', 'Pacific/Kiritimati', 'UTC']) {
+        process.env.TZ = zone;
+        assert.equal(clockLabel('2026-07-31T05:22'), '05:22', zone);
+      }
+    } finally {
+      process.env.TZ = original;
+    }
+  });
+
+  test('accepts midnight', () => {
+    assert.equal(clockLabel('2026-07-31T00:00'), '00:00');
+  });
+
+  test('passes through an already-reduced HH:MM', () => {
+    // The seam that bit us: normalizeForecast stores "05:22", not the full
+    // ISO string, so rendering must not reject the reduced form. Composing
+    // the two layers is the only thing that catches this — each is fine alone.
+    assert.equal(clockLabel('05:22'), '05:22');
+    assert.equal(clockLabel('20:23'), '20:23');
+    assert.equal(clockLabel('00:00'), '00:00');
+    assert.equal(clockLabel('23:59'), '23:59');
+  });
+
+  test('still rejects an out-of-range bare time', () => {
+    assert.equal(clockLabel('24:00'), NO_VALUE);
+    assert.equal(clockLabel('05:60'), NO_VALUE);
+    assert.equal(clockLabel('5:22'), NO_VALUE);
+  });
+
+  test('returns the no-value token for anything not YYYY-MM-DDTHH:MM', () => {
+    const bad = [
+      ...UNUSABLE,
+      '2026-07-31',
+      '2026-07-31 05:22',
+      '2026-07-31T5:22',
+      '2026-13-45T05:22',
+      '2026-07-31T25:00',
+      '2026-07-31T05:60'
+    ];
+    for (const value of bad) {
+      assert.equal(clockLabel(value), NO_VALUE, String(value));
+    }
   });
 });
