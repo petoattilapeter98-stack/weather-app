@@ -1,0 +1,210 @@
+/**
+ * Open-Meteo forecast retrieval and normalisation.
+ *
+ * `normalizeForecast` is pure and exported separately so the padding,
+ * truncation, and malformed-payload rules can be tested against fixtures with
+ * no network. `fetchForecast` is the thin impure wrapper around it.
+ *
+ * Contract: specs/001-tata-weather-forecast/contracts/open-meteo-forecast.md
+ */
+
+import { conditionFromCode } from './weather-codes.js';
+
+/** Fixed location: Tata, Hungary. See research.md R2. */
+export const FORECAST_URL =
+  'https://api.open-meteo.com/v1/forecast' +
+  '?latitude=47.65289' +
+  '&longitude=18.31838' +
+  '&daily=weather_code,temperature_2m_max,temperature_2m_min' +
+  '&timezone=Europe%2FBudapest' +
+  '&forecast_days=7';
+
+export const FORECAST_DAYS = 7;
+export const REQUEST_TIMEOUT_MS = 10_000;
+
+const LOCATION_NAME = 'Tata, Hungary';
+const SOURCE_NAME = 'Open-Meteo';
+const DAY_MS = 24 * 60 * 60 * 1000;
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * A failure the visitor may be shown. The message is deliberately generic;
+ * provider detail lives in `cause` for the console only (FR-009).
+ */
+export class ForecastError extends Error {
+  constructor(message, options) {
+    super(message, options);
+    this.name = 'ForecastError';
+  }
+}
+
+const GENERIC_MESSAGE = "We couldn't load the forecast right now.";
+
+function failed(cause) {
+  return new ForecastError(GENERIC_MESSAGE, cause === undefined ? undefined : { cause });
+}
+
+/**
+ * `YYYY-MM-DD` -> UTC epoch ms, or null when the date is unusable.
+ *
+ * Duplicated rather than imported from format.js: the module contract keeps
+ * weather-api dependent on weather-codes alone, and a ten-line date guard is
+ * cheaper than the coupling (Constitution V).
+ */
+function toUtcMs(value) {
+  if (typeof value !== 'string') return null;
+
+  const match = ISO_DATE.exec(value);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const ms = Date.UTC(year, month - 1, day);
+  const date = new Date(ms);
+
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  return ms;
+}
+
+function toIsoDate(ms) {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/** Array element at `index`, or undefined — tolerates short parallel arrays. */
+function elementAt(array, index) {
+  return Array.isArray(array) ? array[index] : undefined;
+}
+
+function numberOrNull(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function placeholderDay(date, isToday) {
+  return {
+    date,
+    isToday,
+    condition: conditionFromCode(null),
+    tempMax: null,
+    tempMin: null,
+    isAvailable: false
+  };
+}
+
+/**
+ * Raw Open-Meteo JSON -> ForecastSet of exactly seven days.
+ *
+ * Pure. Throws ForecastError when the payload is unusable; otherwise always
+ * returns seven days, padding short payloads and filling gaps with
+ * placeholders so the layout and the "7 days" promise both hold.
+ *
+ * @param {unknown} rawJson
+ * @param {number} fetchedAtMs
+ */
+export function normalizeForecast(rawJson, fetchedAtMs) {
+  if (!rawJson || typeof rawJson !== 'object' || Array.isArray(rawJson)) {
+    throw failed();
+  }
+
+  if (rawJson.error === true) {
+    throw failed(new Error(String(rawJson.reason ?? 'provider reported an error')));
+  }
+
+  const daily = rawJson.daily;
+  if (
+    !daily ||
+    typeof daily !== 'object' ||
+    !Array.isArray(daily.time) ||
+    daily.time.length === 0
+  ) {
+    throw failed(new Error('payload has no daily.time array'));
+  }
+
+  const startMs = toUtcMs(daily.time[0]);
+  if (startMs === null) {
+    throw failed(new Error('payload has an unparseable first date'));
+  }
+
+  // Index the days the provider actually sent, then walk seven consecutive
+  // dates forward. This single loop handles all three shape problems at once:
+  // short payloads pad, long ones truncate, and gaps become placeholders.
+  const indexByDate = new Map();
+  daily.time.forEach((value, index) => {
+    if (typeof value === 'string' && !indexByDate.has(value)) {
+      indexByDate.set(value, index);
+    }
+  });
+
+  const days = [];
+  for (let offset = 0; offset < FORECAST_DAYS; offset += 1) {
+    const date = toIsoDate(startMs + offset * DAY_MS);
+    const isToday = offset === 0;
+    const index = indexByDate.get(date);
+
+    if (index === undefined) {
+      days.push(placeholderDay(date, isToday));
+      continue;
+    }
+
+    days.push({
+      date,
+      isToday,
+      condition: conditionFromCode(elementAt(daily.weather_code, index)),
+      tempMax: numberOrNull(elementAt(daily.temperature_2m_max, index)),
+      tempMin: numberOrNull(elementAt(daily.temperature_2m_min, index)),
+      isAvailable: true
+    });
+  }
+
+  return {
+    location: LOCATION_NAME,
+    sourceName: SOURCE_NAME,
+    fetchedAt: fetchedAtMs,
+    days
+  };
+}
+
+/**
+ * Fetch and normalise the forecast for Tata.
+ *
+ * No custom headers: none are needed, and adding any would trigger a CORS
+ * preflight for no benefit.
+ *
+ * @returns {Promise<object>} a ForecastSet
+ * @throws {ForecastError} on any network, HTTP, or payload failure
+ */
+export async function fetchForecast({
+  fetchImpl = globalThis.fetch,
+  nowMs = Date.now(),
+  timeoutMs = REQUEST_TIMEOUT_MS
+} = {}) {
+  let response;
+  try {
+    response = await fetchImpl(FORECAST_URL, {
+      signal: AbortSignal.timeout(timeoutMs)
+    });
+  } catch (cause) {
+    // Offline, DNS failure, or the 10s timeout firing.
+    throw failed(cause);
+  }
+
+  if (!response.ok) {
+    throw failed(new Error(`HTTP ${response.status}`));
+  }
+
+  let json;
+  try {
+    json = await response.json();
+  } catch (cause) {
+    throw failed(cause);
+  }
+
+  return normalizeForecast(json, nowMs);
+}

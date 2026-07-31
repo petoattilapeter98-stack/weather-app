@@ -1,0 +1,79 @@
+# Tata Weather
+
+A seven-day weather forecast for **Tata, Hungary**, drawn in retro pixel art.
+
+One static page. No framework, no bundler, no build step, and zero dependencies —
+what you edit in `public/` is exactly what gets deployed.
+
+## Run it
+
+```bash
+npm run serve
+```
+
+Then open <http://localhost:8000>.
+
+That is just `python3 -m http.server 8000 --directory public`; any static file
+server works. Do **not** open `public/index.html` via `file://` — ES module
+imports are blocked on the `file:` scheme and the page will not boot.
+
+## Test it
+
+```bash
+npm test
+```
+
+Runs `node --test tests/*.test.js` over the pure logic modules: WMO code mapping, date
+and temperature formatting, forecast normalisation against partial and
+malformed payloads, and cache expiry. No install step — Node 18+ is all you
+need.
+
+## How it works
+
+The browser calls [Open-Meteo](https://open-meteo.com/) directly. That API
+needs no key and sends permissive CORS headers, which is what lets this be a
+pure static site with no backend and nowhere for a secret to leak. The response
+is normalised into exactly seven days, cached in `localStorage` for 30 minutes,
+and rendered as pixel-art sprites chosen from the day's WMO weather code.
+
+```text
+public/                 the deployable artifact — upload this directory as-is
+├── index.html          the page, plus the eight sprites as inline <symbol> defs
+├── styles/             reset, retro theme (palette + pixel font), layout
+├── scripts/
+│   ├── weather-codes.js  WMO code -> sprite category + label   (pure)
+│   ├── format.js         weekday / date / temperature strings  (pure)
+│   ├── weather-api.js    fetch + normalise the forecast
+│   ├── cache.js          localStorage with a 30-minute TTL
+│   ├── render.js         DOM for the loading / ready / error states
+│   └── main.js           orchestration
+└── assets/             pixel font (OFL) and favicon
+
+tests/                  node --test over the pure modules
+```
+
+The split that matters: **pure modules** (`weather-codes`, `format`, and
+`normalizeForecast`) hold all the logic worth testing and touch neither the DOM
+nor the network, so they run under plain `node --test` with no DOM shim. The
+impure modules stay deliberately thin.
+
+## Specification
+
+Design documents live in
+[`specs/001-tata-weather-forecast/`](specs/001-tata-weather-forecast/) — the
+spec, the implementation plan, research decisions with rejected alternatives,
+the data model, the API and module contracts, and a quickstart with nine
+validation scenarios.
+
+Project principles are in
+[`.specify/memory/constitution.md`](.specify/memory/constitution.md). The load-bearing
+ones: stay static and client-side, keep it cheap to host, prefer the plainest
+thing that works, and keep cloud infrastructure out of this repository.
+
+## Credits
+
+Weather data by [Open-Meteo](https://open-meteo.com/) (free for
+non-commercial use). Typeface is
+[Press Start 2P](https://fonts.google.com/specimen/Press+Start+2P) by CodeMan38,
+self-hosted under the SIL Open Font License — see
+[`public/assets/fonts/OFL.txt`](public/assets/fonts/OFL.txt).

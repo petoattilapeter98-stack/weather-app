@@ -1,0 +1,12 @@
+{
+  "name": "tata-weather-forecast",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A retro pixel-art 7-day weather forecast for Tata, Hungary. Static site, no build step, zero dependencies.",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "serve": "python3 -m http.server 8000 --directory public"
+  },
+  "license": "MIT"
+}
