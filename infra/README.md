@@ -1,0 +1,142 @@
+# Infrastructure
+
+Terraform for hosting [`weather-app-project/public/`](../weather-app-project/public/) — a
+14-file, 132 KB static site with no build step — on a custom domain over HTTPS.
+
+```
+Route 53 (apex A + AAAA alias)
+   └── CloudFront  ── OAC ──▶  S3 bucket (private)
+         └── ACM cert (us-east-1)
+```
+
+Everything lives in `us-west-2` except the certificate. Running cost is about **$0.50/month**:
+the Route 53 hosted zone is the only guaranteed line item, since a few MB in S3 and this
+traffic level round to nothing. The domain registration is separate and billed by your
+registrar.
+
+> If your AWS account was created from mid-2025 onward it is on the credit-based free tier
+> rather than the old always-free monthly allowances. Worst case CloudFront adds cents at this
+> volume, but check your billing console rather than trusting the number above.
+
+## Decision record
+
+**Why CloudFront and not plain S3 website hosting.** S3's website endpoint cannot serve HTTPS
+on a custom domain. That is disqualifying, and it is the entire reason there is a CDN in a
+stack that does not otherwise need one. The bucket is private with
+`BucketOwnerEnforced` ownership and all four public-access blocks on; CloudFront reaches it
+through an Origin Access Control, and the bucket policy is scoped by `AWS:SourceArn` to this
+one distribution.
+
+**Why the certificate has its own provider alias.** CloudFront only reads ACM certificates
+from `us-east-1`. The `aws.us_east_1` alias in `providers.tf` exists solely for
+`aws_acm_certificate` and its validation — a second provider is much less friction than a
+second root module.
+
+**Why Terraform owns the hosted zone.** It works regardless of where the domain is registered:
+apply, then paste the `name_servers` output at your registrar. If you already have a zone for
+this domain, replace `aws_route53_zone.site` in `dns.tf` with a `data` source, or import the
+existing zone.
+
+**Why a strict CSP.** `public/index.html` has no inline `<script>` or `<style>` — one
+`src`-based module tag and that is all — so nothing needs `unsafe-inline`. The one non-`self`
+allowance is `connect-src https://api.open-meteo.com`, which is where
+`public/scripts/weather-api.js` fetches the forecast. Remove it and the page loads but never
+shows weather.
+
+**Why every deploy invalidates.** The site has no bundler and no content hashing, so
+`styles/theme.css` keeps its name across releases. CloudFront's `CachingOptimized` policy
+would happily serve the old one. The invalidation in the deploy step is what makes a release
+visible; the first 1,000 paths per month are free.
+
+**Why no spec-kit here.** The app is spec-driven because its requirements are ambiguous. A
+static-hosting stack is a solved problem with one obvious shape, and `terraform plan` is a
+better correctness check than a written spec. This section is the substitute.
+
+## First-time setup
+
+**1. Bootstrap the state bucket.** The config stores its state in S3, and that bucket cannot
+create itself, so it is made by hand once. Locking uses the S3 native lockfile (Terraform
+1.10+), so there is no DynamoDB table.
+
+```bash
+ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
+aws s3api create-bucket --bucket "tata-weather-tfstate-$ACCOUNT" \
+  --region us-west-2 --create-bucket-configuration LocationConstraint=us-west-2
+aws s3api put-bucket-versioning --bucket "tata-weather-tfstate-$ACCOUNT" \
+  --versioning-configuration Status=Enabled
+aws s3api put-public-access-block --bucket "tata-weather-tfstate-$ACCOUNT" \
+  --public-access-block-configuration \
+  "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
+```
+
+**2. Fill in the two local config files.** Both are gitignored.
+
+```bash
+cp backend.hcl.example backend.hcl          # set bucket = the name from step 1
+cp terraform.tfvars.example terraform.tfvars # set domain_name
+```
+
+**3. Apply.**
+
+```bash
+terraform init -backend-config=backend.hcl
+terraform plan      # ~20 resources to add, nothing to change or destroy
+terraform apply
+```
+
+`apply` will pause for several minutes on `aws_acm_certificate_validation` and again on the
+CloudFront distribution. That is normal.
+
+**4. Delegate the domain.** Copy the four values from the `name_servers` output into your
+registrar's nameserver settings. Propagation is usually minutes but can take up to 48 hours.
+
+```bash
+dig +short NS your-domain.example    # should return the AWS nameservers
+```
+
+## Deploying the site
+
+```bash
+aws s3 sync ../weather-app-project/public/ "s3://$(terraform output -raw site_bucket)/" --delete
+aws cloudfront create-invalidation \
+  --distribution-id "$(terraform output -raw cloudfront_distribution_id)" --paths '/*'
+```
+
+To do this from CI instead, `terraform output -raw deploy_role_arn` gives a role that
+`aws-actions/configure-aws-credentials` can assume via OIDC — no access keys to store. The
+trust policy is pinned to `refs/heads/main` of this repo; pushing from any other branch or
+repo will be rejected.
+
+## Verifying a deploy
+
+```bash
+curl -sI https://your-domain.example        # 200, plus HSTS and CSP headers
+curl -sI http://your-domain.example         # 301 to https
+curl -sI "https://$(terraform output -raw site_bucket).s3.us-west-2.amazonaws.com/index.html"
+                                            # 403 — the origin is not publicly reachable
+```
+
+Then open the site and confirm the forecast renders. A blank forecast with a CSP violation in
+the browser console means the `connect-src` allowance was lost.
+
+## Working on this config
+
+Without AWS credentials you can still catch most mistakes:
+
+```bash
+terraform fmt -recursive
+terraform init -backend=false
+terraform validate
+```
+
+Commit `.terraform.lock.hcl`. Never commit `terraform.tfvars`, `backend.hcl`, or state.
+
+## Teardown
+
+```bash
+aws s3 rm "s3://$(terraform output -raw site_bucket)" --recursive
+terraform destroy
+```
+
+The versioned origin bucket may need its old object versions purged before it will delete.
+The state bucket from step 1 is not managed by Terraform and must be removed by hand.

@@ -1,0 +1,4 @@
+# Copy to backend.hcl (gitignored) and set the bucket you created in the
+# bootstrap step, then: terraform init -backend-config=backend.hcl
+
+bucket = "tata-weather-tfstate-000000000000"

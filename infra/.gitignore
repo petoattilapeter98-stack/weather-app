@@ -1,0 +1,15 @@
+# Local state, plugin cache, crash logs
+.terraform/
+.terraform.lock.hcl.bak
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+
+# Real variable values and backend config — the .example files are committed
+*.tfvars
+*.tfvars.json
+backend.hcl
+
+# Saved plans may contain sensitive values
+*.tfplan

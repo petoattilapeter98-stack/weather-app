@@ -1,0 +1,13 @@
+# Copy to terraform.tfvars (gitignored) and fill in.
+
+# Required. The apex domain the site is served from — bare, no scheme.
+domain_name = "example.com"
+
+# Optional overrides; the defaults are usually right.
+# project_name         = "tata-weather"
+# aws_region           = "us-west-2"
+# github_repo          = "petoattilapeter98-stack/weather-app"
+# github_deploy_branch = "main"
+
+# Set to false if this AWS account already has a GitHub OIDC provider.
+# create_github_oidc_provider = true

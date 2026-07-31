@@ -1,0 +1,38 @@
+# Working in `infra/`
+
+Terraform for hosting the static site in `../weather-app-project/public/`.
+
+## Standing constraints
+
+- **Never run `terraform apply`.** Run `plan`, show the diff, and stop. Applying is the
+  operator's call.
+- **Region is `us-west-2`.** The only exception is the ACM certificate, which CloudFront
+  requires in `us-east-1` — that is what the `aws.us_east_1` provider alias is for. Do not
+  add a second root module for it.
+- **The origin bucket stays private.** Access is via CloudFront OAC only. Do not enable S3
+  website hosting or public-read ACLs.
+- **No long-lived AWS keys.** Deploy auth is GitHub OIDC (`deploy-iam.tf`).
+- `terraform.tfvars`, `backend.hcl`, and `*.tfstate` are gitignored and must stay that way.
+  `.terraform.lock.hcl` **is** committed.
+
+## Before proposing a change
+
+Run, and expect all three clean:
+
+```bash
+terraform fmt -recursive
+terraform init -backend=false
+terraform validate
+```
+
+`validate` works without AWS credentials. `plan` does not.
+
+## Gotchas that have already bitten
+
+- The CSP in `cdn.tf` must keep `connect-src https://api.open-meteo.com` — that is the API the
+  page fetches from in `../weather-app-project/public/scripts/weather-api.js`. Dropping it
+  breaks the site silently in the browser console.
+- The site has no build step and no content hashing in filenames, so every deploy needs a
+  CloudFront invalidation. Cache policy alone will serve stale files.
+- This directory is deliberately **not** spec-kit managed. Do not add `specs/` here; record
+  decisions in `README.md`.

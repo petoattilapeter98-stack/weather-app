@@ -1,0 +1,29 @@
+output "name_servers" {
+  description = "Set these as the nameservers for the domain at your registrar. Nothing resolves until you do."
+  value       = aws_route53_zone.site.name_servers
+}
+
+output "site_url" {
+  description = "The finished site."
+  value       = "https://${var.domain_name}"
+}
+
+output "site_bucket" {
+  description = "Origin bucket — the aws s3 sync target."
+  value       = aws_s3_bucket.site.bucket
+}
+
+output "cloudfront_distribution_id" {
+  description = "Needed for cache invalidation after a deploy."
+  value       = aws_cloudfront_distribution.site.id
+}
+
+output "cloudfront_domain_name" {
+  description = "Distribution hostname, useful for testing before DNS delegation completes."
+  value       = aws_cloudfront_distribution.site.domain_name
+}
+
+output "deploy_role_arn" {
+  description = "Role for GitHub Actions to assume. Set as the AWS_DEPLOY_ROLE repository variable."
+  value       = aws_iam_role.deploy.arn
+}
