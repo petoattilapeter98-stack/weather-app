@@ -40,8 +40,34 @@ describe('FORECAST_URL', () => {
     assert.equal(url.searchParams.get('forecast_days'), '7');
     assert.equal(
       url.searchParams.get('daily'),
-      'weather_code,temperature_2m_max,temperature_2m_min'
+      'weather_code,temperature_2m_max,temperature_2m_min,' +
+        'apparent_temperature_max,apparent_temperature_min,' +
+        'precipitation_probability_max,precipitation_sum,' +
+        'wind_speed_10m_max,wind_direction_10m_dominant,' +
+        'uv_index_max,sunrise,sunset'
     );
+  });
+
+  test('requests every detail field as a daily field, in one request (FR-010)', () => {
+    // The Constitution IV guarantee: detail rides along with the forecast
+    // rather than costing a second call. Verified live 2026-07-31 —
+    // contracts/open-meteo-detail-fields.md.
+    const daily = new URL(FORECAST_URL).searchParams.get('daily').split(',');
+    for (const field of [
+      'apparent_temperature_max',
+      'apparent_temperature_min',
+      'precipitation_probability_max',
+      'precipitation_sum',
+      'wind_speed_10m_max',
+      'wind_direction_10m_dominant',
+      'uv_index_max',
+      'sunrise',
+      'sunset'
+    ]) {
+      assert.ok(daily.includes(field), `missing daily field: ${field}`);
+    }
+    assert.equal(daily.length, 12);
+    assert.equal(new URL(FORECAST_URL).searchParams.get('hourly'), null);
   });
 
   test('carries no API key or credential', () => {
@@ -222,6 +248,238 @@ describe('normalizeForecast — unusable payloads throw ForecastError', () => {
       // Provider internals must never leak into the visitor-facing message.
       assert.doesNotMatch(error.message, /WeatherVariable|Cannot initialize/);
       assert.doesNotMatch(error.message, /\b[45]\d{2}\b/, 'no HTTP status codes');
+    }
+  });
+});
+
+/**
+ * A payload carrying all nine detail fields, matching
+ * contracts/open-meteo-detail-fields.md. Values are the real ones captured
+ * live on 2026-07-31 for day 0.
+ */
+function detailedPayload() {
+  const payload = wellFormedPayload();
+  Object.assign(payload.daily, {
+    apparent_temperature_max: [38.0, 40.1, 35.9, 36.4, 38.2, 39.5, 37.7],
+    apparent_temperature_min: [23.9, 24.8, 23.1, 22.9, 23.4, 24.0, 25.1],
+    precipitation_probability_max: [0, 5, 40, 0, 10, 0, 25],
+    precipitation_sum: [0.0, 0.0, 2.4, 0.0, 0.3, 0.0, 1.1],
+    wind_speed_10m_max: [13.7, 15.2, 22.0, 11.4, 9.8, 18.3, 16.6],
+    wind_direction_10m_dominant: [150, 180, 225, 0, 90, 315, 45],
+    uv_index_max: [6.7, 7.1, 5.2, 6.9, 7.4, 6.1, 5.8],
+    sunrise: [
+      '2026-07-31T05:22',
+      '2026-08-01T05:23',
+      '2026-08-02T05:24',
+      '2026-08-03T05:26',
+      '2026-08-04T05:27',
+      '2026-08-05T05:28',
+      '2026-08-06T05:30'
+    ],
+    sunset: [
+      '2026-07-31T20:23',
+      '2026-08-01T20:22',
+      '2026-08-02T20:20',
+      '2026-08-03T20:19',
+      '2026-08-04T20:17',
+      '2026-08-05T20:16',
+      '2026-08-06T20:14'
+    ]
+  });
+  return payload;
+}
+
+const DETAIL_KEYS = [
+  'apparentMax',
+  'apparentMin',
+  'precipChance',
+  'precipAmount',
+  'windSpeedMax',
+  'windDirection',
+  'uvIndexMax',
+  'sunrise',
+  'sunset'
+];
+
+describe('normalizeForecast — detail extraction (FR-007)', () => {
+  test('maps all nine fields onto the first day', () => {
+    const [day] = normalizeForecast(detailedPayload(), FETCHED_AT).days;
+
+    assert.deepEqual(day.detail, {
+      apparentMax: 38.0,
+      apparentMin: 23.9,
+      precipChance: 0,
+      precipAmount: 0.0,
+      windSpeedMax: 13.7,
+      windDirection: 150,
+      uvIndexMax: 6.7,
+      sunrise: '05:22',
+      sunset: '20:23'
+    });
+  });
+
+  test('every day carries a detail object with exactly the nine keys', () => {
+    const set = normalizeForecast(detailedPayload(), FETCHED_AT);
+
+    for (const day of set.days) {
+      assert.equal(typeof day.detail, 'object');
+      assert.notEqual(day.detail, null);
+      assert.deepEqual(Object.keys(day.detail).sort(), [...DETAIL_KEYS].sort());
+    }
+  });
+
+  test('reduces sunrise and sunset to local HH:MM, never re-parsed as instants', () => {
+    // The timezone trap: the API already returned Tata local time, so a
+    // visitor in Honolulu must still see 05:22 (research R5).
+    const original = process.env.TZ;
+    try {
+      process.env.TZ = 'Pacific/Honolulu';
+      const [day] = normalizeForecast(detailedPayload(), FETCHED_AT).days;
+      assert.equal(day.detail.sunrise, '05:22');
+      process.env.TZ = 'Pacific/Kiritimati';
+      const [again] = normalizeForecast(detailedPayload(), FETCHED_AT).days;
+      assert.equal(again.detail.sunset, '20:23');
+    } finally {
+      process.env.TZ = original;
+    }
+  });
+
+  test('preserves a genuine zero rather than treating it as missing (FR-012)', () => {
+    const [day] = normalizeForecast(detailedPayload(), FETCHED_AT).days;
+
+    // 0% chance and 0 mm are real forecasts, not absent data. Conflating
+    // them with null is the single most likely bug in this feature.
+    assert.equal(day.detail.precipChance, 0);
+    assert.equal(day.detail.precipAmount, 0);
+    assert.notEqual(day.detail.precipChance, null);
+    assert.notEqual(day.detail.precipAmount, null);
+  });
+
+  test('a wind direction of exactly 0 degrees survives as 0, not null', () => {
+    const set = normalizeForecast(detailedPayload(), FETCHED_AT);
+    assert.equal(set.days[3].detail.windDirection, 0);
+  });
+});
+
+describe('normalizeForecast — detail gaps (FR-012)', () => {
+  test('a null inside an otherwise valid array becomes null for that day only', () => {
+    const payload = detailedPayload();
+    payload.daily.uv_index_max[2] = null;
+
+    const set = normalizeForecast(payload, FETCHED_AT);
+
+    assert.equal(set.days[2].detail.uvIndexMax, null);
+    assert.equal(set.days[1].detail.uvIndexMax, 7.1);
+    assert.equal(set.days[3].detail.uvIndexMax, 6.9);
+    // The rest of the day is unaffected.
+    assert.equal(set.days[2].detail.windSpeedMax, 22.0);
+    assert.equal(set.days[2].isAvailable, true);
+  });
+
+  test('an entirely absent field nulls that key across all days', () => {
+    const payload = detailedPayload();
+    delete payload.daily.wind_speed_10m_max;
+
+    const set = normalizeForecast(payload, FETCHED_AT);
+
+    for (const day of set.days) {
+      assert.equal(day.detail.windSpeedMax, null);
+    }
+    // and never fails the request
+    assert.equal(set.days.length, 7);
+  });
+
+  test('non-finite and wrong-typed values become null', () => {
+    const payload = detailedPayload();
+    payload.daily.apparent_temperature_max = [
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      '35.9',
+      {},
+      null,
+      undefined,
+      38.2
+    ];
+
+    const set = normalizeForecast(payload, FETCHED_AT);
+
+    for (let index = 0; index < 6; index += 1) {
+      assert.equal(set.days[index].detail.apparentMax, null, `day ${index}`);
+    }
+    assert.equal(set.days[6].detail.apparentMax, 38.2);
+  });
+
+  test('a malformed sunrise string becomes null rather than a bad label', () => {
+    const payload = detailedPayload();
+    payload.daily.sunrise = [
+      '2026-07-31',
+      'not-a-time',
+      '',
+      null,
+      42,
+      '2026-08-05T05:28',
+      '2026-08-06T05:30:00'
+    ];
+
+    const set = normalizeForecast(payload, FETCHED_AT);
+
+    assert.equal(set.days[0].detail.sunrise, null, 'date only');
+    assert.equal(set.days[1].detail.sunrise, null, 'garbage');
+    assert.equal(set.days[2].detail.sunrise, null, 'empty');
+    assert.equal(set.days[3].detail.sunrise, null, 'null');
+    assert.equal(set.days[4].detail.sunrise, null, 'number');
+    assert.equal(set.days[5].detail.sunrise, '05:28', 'well formed');
+    assert.equal(set.days[6].detail.sunrise, '05:30', 'seconds tolerated');
+  });
+
+  test('a payload with no detail fields at all still yields seven usable days', () => {
+    // Exactly the 001-era payload — nothing about detail may break it.
+    const set = normalizeForecast(wellFormedPayload(), FETCHED_AT);
+
+    assert.equal(set.days.length, 7);
+    for (const day of set.days) {
+      assert.deepEqual(Object.keys(day.detail).sort(), [...DETAIL_KEYS].sort());
+      for (const key of DETAIL_KEYS) {
+        assert.equal(day.detail[key], null, key);
+      }
+      assert.equal(day.isAvailable, true, 'detail gaps must not mark a day unavailable');
+    }
+  });
+});
+
+describe('normalizeForecast — placeholder days carry all-null detail', () => {
+  test('a gap in daily.time yields a placeholder with nine null values', () => {
+    const payload = detailedPayload();
+    // Drop the third day entirely, leaving a hole in the sequence.
+    for (const key of Object.keys(payload.daily)) {
+      payload.daily[key] = payload.daily[key].filter((_, index) => index !== 2);
+    }
+
+    const set = normalizeForecast(payload, FETCHED_AT);
+    const placeholder = set.days[2];
+
+    assert.equal(placeholder.isAvailable, false);
+    assert.equal(placeholder.date, '2026-08-02');
+    for (const key of DETAIL_KEYS) {
+      assert.equal(placeholder.detail[key], null, key);
+    }
+  });
+
+  test('a short payload pads with placeholders that still have detail objects', () => {
+    const payload = detailedPayload();
+    for (const key of Object.keys(payload.daily)) {
+      payload.daily[key] = payload.daily[key].slice(0, 3);
+    }
+
+    const set = normalizeForecast(payload, FETCHED_AT);
+
+    assert.equal(set.days.length, 7);
+    for (const day of set.days.slice(3)) {
+      assert.equal(day.isAvailable, false);
+      assert.notEqual(day.detail, null);
+      for (const key of DETAIL_KEYS) {
+        assert.equal(day.detail[key], null, key);
+      }
     }
   });
 });

@@ -251,3 +251,99 @@ body {
   outline: 2px solid var(--ink-accent);
   outline-offset: 2px;
 }
+
+/* --- Selected-day detail -------------------------------------------------- */
+/* Same idiom as the day cards: hard edges, no radius, no gradient (VS-002). */
+
+.detail {
+  background: var(--bg-panel);
+  border: 2px solid var(--edge-dark);
+  box-shadow: inset -2px -2px 0 rgba(16, 15, 28, 0.5), inset 2px 2px 0 rgba(65, 166, 246, 0.25);
+}
+
+.detail__heading {
+  font-family: var(--pixel);
+  color: var(--ink-accent);
+}
+
+.detail__label {
+  color: var(--ink-dim);
+}
+
+.detail__value {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+/* A hard 2px rule between rows rather than a hairline — a 1px border would
+   render as a grey blur on a scaled display and break the pixel idiom. */
+.detail__row + .detail__row {
+  border-top: 2px solid var(--edge-dark);
+}
+
+/* At exactly three columns (pinned in layout.css at 48rem), items 1, 4 and 7
+   are the top of each column and must not carry a rule above them. */
+@media (min-width: 48rem) {
+  .detail__row:nth-child(3n + 1) {
+    border-top: 0;
+  }
+}
+
+.detail__empty {
+  color: var(--ink-dim);
+}
+
+/* --- Day controls and selection ------------------------------------------ */
+
+.day {
+  /* The card is a button now; strip the UA chrome the pixel styling replaces. */
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  cursor: pointer;
+  appearance: none;
+}
+
+/* The selected day is marked three ways so it never depends on colour alone
+   (VS-003): a lit panel, a thicker bright edge, and a caret in the gutter. */
+.day--selected {
+  background: var(--bg-panel-lit);
+  border-color: var(--edge-light);
+  box-shadow:
+    inset -2px -2px 0 rgba(16, 15, 28, 0.5),
+    inset 2px 2px 0 rgba(244, 244, 244, 0.35),
+    0 0 0 2px var(--edge-light);
+}
+
+.day--selected .day__weekday {
+  color: var(--snow);
+}
+
+/* A chunky pixel caret, drawn with a character rather than a border so it
+   reads as a marker and not as decoration (VS-001). */
+.day--selected .day__header::before {
+  content: '\25B8';
+  color: var(--ink-accent);
+  margin-right: 0.35rem;
+}
+
+/* An unavailable day stays selectable, so it still shows a selected state —
+   it just keeps its dashed edge to signal it has nothing to show. */
+.day--empty.day--selected {
+  background: var(--bg-panel);
+  border-style: dashed;
+  border-color: var(--edge-light);
+  opacity: 1;
+}
+
+/* A day control's focus ring must survive the lit selected background, so it
+   is drawn as a hard offset outline rather than a colour change (FR-013). The
+   global :focus-visible rule above gives the accent outline; this thickens it
+   on the cards, where a 2px ring is lost against the 2px card border. */
+.day:focus-visible {
+  outline: 3px solid var(--ink-accent);
+  outline-offset: 3px;
+  /* Keep the ring readable when the card behind it is already lit. */
+  box-shadow: inset -2px -2px 0 rgba(16, 15, 28, 0.5), inset 2px 2px 0 rgba(244, 244, 244, 0.35);
+}

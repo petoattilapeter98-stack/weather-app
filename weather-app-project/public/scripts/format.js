@@ -30,6 +30,15 @@ const MONTHS = [
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
+/** `YYYY-MM-DDTHH:MM`, optionally with seconds. Hours and minutes are range-checked here. */
+const ISO_LOCAL_DATETIME = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d(:\d{2})?$/;
+
+/** A bare `HH:MM`, as `normalizeForecast` stores sunrise and sunset. */
+const CLOCK_TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** 8-point compass, indexed by 45-degree sector. See research R4. */
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
 const MINUTE_MS = 60 * 1000;
 const HOUR_MS = 60 * MINUTE_MS;
 const DAY_MS = 24 * HOUR_MS;
@@ -133,4 +142,98 @@ export function lastUpdatedLabel(fetchedAtMs, nowMs = Date.now()) {
 
   const days = Math.floor(elapsed / DAY_MS);
   return days === 1 ? 'Updated yesterday' : `Updated ${days} days ago`;
+}
+
+/**
+ * Is this a number we can render?
+ *
+ * Note what this deliberately does NOT do: treat 0 as absent. A 0% chance of
+ * rain and a 0 mm total are forecasts, not gaps, and showing them as "–" would
+ * tell the visitor we know nothing when in fact we know it will be dry.
+ */
+function isUsableNumber(value) {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+/** Round to one decimal and drop a trailing ".0" — 2.4 stays "2.4", 12.0 becomes "12". */
+function trim1(value) {
+  const rounded = Math.round(value * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+/**
+ * Whole-number percentage, e.g. "60%". Zero renders as "0%".
+ * @returns {string} `NO_VALUE` when the value is missing or unusable
+ */
+export function percentLabel(value) {
+  return isUsableNumber(value) ? `${Math.round(value)}%` : NO_VALUE;
+}
+
+/**
+ * Precipitation in millimetres, e.g. "2.4 mm", "12 mm", "0 mm".
+ * @returns {string} `NO_VALUE` when the value is missing or unusable
+ */
+export function precipitationLabel(mm) {
+  return isUsableNumber(mm) ? `${trim1(mm)} mm` : NO_VALUE;
+}
+
+/**
+ * Wind speed rounded to whole km/h, e.g. "14 km/h". Calm renders as "0 km/h".
+ * @returns {string} `NO_VALUE` when the value is missing or unusable
+ */
+export function windSpeedLabel(kmh) {
+  return isUsableNumber(kmh) ? `${Math.round(kmh)} km/h` : NO_VALUE;
+}
+
+/**
+ * Degrees to an 8-point compass label, e.g. 150 -> "SE", 360 -> "N".
+ *
+ * Eight points rather than sixteen: two characters stay legible in the pixel
+ * table, and "NNW" is false precision for a whole-day dominant direction.
+ *
+ * @returns {string} `NO_VALUE` when the value is missing or unusable
+ */
+export function windDirectionLabel(degrees) {
+  if (!isUsableNumber(degrees)) return NO_VALUE;
+  // Double modulo so a negative bearing still lands in 0–7.
+  const sector = ((Math.round(degrees / 45) % 8) + 8) % 8;
+  return COMPASS[sector];
+}
+
+/**
+ * UV index, e.g. "6.7". Unitless by design — the label carries the meaning,
+ * and the provider returns an empty unit string.
+ *
+ * @returns {string} `NO_VALUE` when the value is missing or unusable
+ */
+export function uvIndexLabel(value) {
+  return isUsableNumber(value) ? trim1(value) : NO_VALUE;
+}
+
+/**
+ * Local `HH:MM`, from either an ISO local datetime ("2026-07-31T05:22") or an
+ * already-reduced clock time ("05:22").
+ *
+ * Slices rather than parses, and that is the whole point. The API returns
+ * sunrise and sunset already converted to Tata local time with no offset
+ * suffix, so constructing a Date would re-interpret them against the visitor's
+ * timezone and shift the displayed time by hours outside Central European
+ * Time. The date part is still validated so an impossible date is rejected
+ * rather than silently yielding a plausible-looking time.
+ *
+ * Both input forms are accepted because the value crosses a module seam:
+ * `normalizeForecast` stores the reduced `HH:MM` (data-model §1), while the
+ * raw provider form is what arrives off the wire. Accepting only one meant a
+ * value that survived every unit test rendered as "–" once the two layers were
+ * composed.
+ *
+ * @param {unknown} value
+ * @returns {string} `NO_VALUE` when the input is not a usable local time
+ */
+export function clockLabel(value) {
+  if (typeof value !== 'string') return NO_VALUE;
+  if (CLOCK_TIME.test(value)) return value;
+  if (!ISO_LOCAL_DATETIME.test(value)) return NO_VALUE;
+  if (!parseCalendarDate(value.slice(0, 10))) return NO_VALUE;
+  return value.slice(11, 16);
 }

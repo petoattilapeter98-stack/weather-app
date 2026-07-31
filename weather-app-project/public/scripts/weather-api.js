@@ -15,7 +15,14 @@ export const FORECAST_URL =
   'https://api.open-meteo.com/v1/forecast' +
   '?latitude=47.65289' +
   '&longitude=18.31838' +
+  // Twelve daily fields in one request. Every detail value is a *daily*
+  // field, verified live against the endpoint on 2026-07-31, so selecting a
+  // day later costs no second call (FR-010, Constitution IV).
   '&daily=weather_code,temperature_2m_max,temperature_2m_min' +
+  ',apparent_temperature_max,apparent_temperature_min' +
+  ',precipitation_probability_max,precipitation_sum' +
+  ',wind_speed_10m_max,wind_direction_10m_dominant' +
+  ',uv_index_max,sunrise,sunset' +
   '&timezone=Europe%2FBudapest' +
   '&forecast_days=7';
 
@@ -26,6 +33,8 @@ const LOCATION_NAME = 'Tata, Hungary';
 const SOURCE_NAME = 'Open-Meteo';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+/** `YYYY-MM-DDTHH:MM`, seconds optional. Hours and minutes are range-checked. */
+const ISO_LOCAL_DATETIME = /^\d{4}-\d{2}-\d{2}T([01]\d|2[0-3]):[0-5]\d(:\d{2})?$/;
 
 /**
  * A failure the visitor may be shown. The message is deliberately generic;
@@ -87,6 +96,59 @@ function numberOrNull(value) {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
+/**
+ * `YYYY-MM-DDTHH:MM` -> `HH:MM`, or null.
+ *
+ * Sliced, never parsed into a Date: `timezone=Europe/Budapest` means the
+ * provider already converted these to Tata local time and returns them with no
+ * offset suffix, so building a Date would re-interpret them in the visitor's
+ * zone. Duplicated rather than imported from format.js for the same reason
+ * `toUtcMs` is — this module depends on weather-codes alone.
+ */
+function clockOrNull(value) {
+  return typeof value === 'string' && ISO_LOCAL_DATETIME.test(value)
+    ? value.slice(11, 16)
+    : null;
+}
+
+/** The nine detail keys, all null. Placeholder days and detail-free payloads share this shape. */
+function emptyDetail() {
+  return {
+    apparentMax: null,
+    apparentMin: null,
+    precipChance: null,
+    precipAmount: null,
+    windSpeedMax: null,
+    windDirection: null,
+    uvIndexMax: null,
+    sunrise: null,
+    sunset: null
+  };
+}
+
+/**
+ * The nine FR-007 values for one day.
+ *
+ * Each field is normalised independently: a value the provider omitted, sent
+ * as null, or sent as a non-number becomes null for that field alone. It never
+ * fails the day and never fails the request. A genuine 0 — no rain forecast,
+ * calm wind, due north — is preserved as 0, which `numberOrNull` already gets
+ * right and which the whole feature depends on.
+ */
+function detailFrom(daily, index) {
+  return {
+    apparentMax: numberOrNull(elementAt(daily.apparent_temperature_max, index)),
+    apparentMin: numberOrNull(elementAt(daily.apparent_temperature_min, index)),
+    precipChance: numberOrNull(elementAt(daily.precipitation_probability_max, index)),
+    precipAmount: numberOrNull(elementAt(daily.precipitation_sum, index)),
+    windSpeedMax: numberOrNull(elementAt(daily.wind_speed_10m_max, index)),
+    windDirection: numberOrNull(elementAt(daily.wind_direction_10m_dominant, index)),
+    uvIndexMax: numberOrNull(elementAt(daily.uv_index_max, index)),
+    sunrise: clockOrNull(elementAt(daily.sunrise, index)),
+    sunset: clockOrNull(elementAt(daily.sunset, index))
+  };
+}
+
 function placeholderDay(date, isToday) {
   return {
     date,
@@ -94,7 +156,8 @@ function placeholderDay(date, isToday) {
     condition: conditionFromCode(null),
     tempMax: null,
     tempMin: null,
-    isAvailable: false
+    isAvailable: false,
+    detail: emptyDetail()
   };
 }
 
@@ -159,7 +222,8 @@ export function normalizeForecast(rawJson, fetchedAtMs) {
       condition: conditionFromCode(elementAt(daily.weather_code, index)),
       tempMax: numberOrNull(elementAt(daily.temperature_2m_max, index)),
       tempMin: numberOrNull(elementAt(daily.temperature_2m_min, index)),
-      isAvailable: true
+      isAvailable: true,
+      detail: detailFrom(daily, index)
     });
   }
 
