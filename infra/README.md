@@ -122,6 +122,29 @@ To do this from CI instead, `terraform output -raw deploy_role_arn` gives a role
 trust policy is pinned to `refs/heads/main` of this repo; pushing from any other branch or
 repo will be rejected.
 
+## Automated deploys
+
+[`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) does the same thing on every
+push to `main` that touches `weather-app-project/public/` — which is what a merged pull request
+produces. It authenticates with the OIDC role from `deploy-iam.tf`, so no AWS keys are stored
+in GitHub.
+
+It needs three **repository variables** (Settings → Secrets and variables → Actions →
+Variables). Variables rather than secrets is correct — these are identifiers, not credentials —
+but the repo is public, so they do not belong hardcoded in the workflow:
+
+```bash
+cd infra
+gh variable set AWS_DEPLOY_ROLE --body "$(terraform output -raw deploy_role_arn)"
+gh variable set AWS_S3_BUCKET --body "$(terraform output -raw site_bucket)"
+gh variable set AWS_CLOUDFRONT_DISTRIBUTION_ID \
+  --body "$(terraform output -raw cloudfront_distribution_id)"
+```
+
+The role's trust policy is pinned to `refs/heads/main` of this repo, so a run from any other
+branch fails at the authentication step. That is the pin working, not a misconfiguration; to
+deploy from a different branch, change `github_deploy_branch` and re-apply.
+
 ## Verifying a deploy
 
 ```bash
