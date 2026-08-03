@@ -9,13 +9,15 @@
  * degrade to a miss, never to an error the visitor can see.
  */
 
-// Bumped to v2 when days gained their `detail` object. A v1 entry has no
-// detail, so serving it would show nine dashes for up to the full TTL — data
-// that exists upstream but was cached before the feature shipped. The version
-// check below discards those entries instead, which is why no migration code
-// exists here (research R6).
-export const CACHE_KEY = 'tata-weather-forecast-v2';
-export const SCHEMA_VERSION = 2;
+// Bumped on every shape change, because bumping *is* the migration: an entry
+// that fails the version check below is discarded and refetched, which is why
+// no migration code exists here.
+//   v1 -> v2  days gained `detail`   (002, research R6)
+//   v2 -> v3  days gained `hours`    (003, data-model §5)
+// Serving a stale-shaped entry would show an empty strip for up to the full
+// TTL — data that exists upstream but was cached before the feature shipped.
+export const CACHE_KEY = 'tata-weather-forecast-v3';
+export const SCHEMA_VERSION = 3;
 export const TTL_MS = 30 * 60 * 1000;
 
 const FORECAST_DAYS = 7;

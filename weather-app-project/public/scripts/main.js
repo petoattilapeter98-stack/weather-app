@@ -18,7 +18,16 @@
 import { readCache, readStaleCache, writeCache } from './cache.js';
 import { fetchForecast } from './weather-api.js';
 import { resolveSelectedDate } from './selection.js';
-import { renderLoading, renderForecast, renderDetail, renderError } from './render.js';
+import { hoursForDay, currentHourLabel, resolveChosenHour } from './hours.js';
+import {
+  renderLoading,
+  renderForecast,
+  renderDetail,
+  renderHours,
+  renderHourDetail,
+  revealHour,
+  renderError
+} from './render.js';
 
 async function start() {
   const root = document.getElementById('forecast-root');
@@ -28,13 +37,46 @@ async function start() {
 
   /** The visitor's current choice. Not persisted — a reload starts on today. */
   let selectedDate = null;
+  /** The hour within that day. Also not persisted (data-model §6). */
+  let chosenHour = null;
   /** The days currently on offer, so the click handler can resolve a date to a day. */
   let currentDays = [];
-  /** The region `renderDetail` writes into, handed back by `renderForecast`. */
+  /** The current hour in the *provider's* frame, not the visitor's. */
+  let nowLabel = null;
+  /** The regions the renderers write into, handed back by `renderForecast`. */
   let detailEl = null;
+  let hoursEl = null;
+  let hourDetailEl = null;
 
   function dayFor(date) {
     return currentDays.find((day) => day.date === date) ?? null;
+  }
+
+  function hourFor(day, label) {
+    return hoursForDay(day).find((hour) => hour.time === label) ?? null;
+  }
+
+  function prefersReducedMotion() {
+    return Boolean(globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  /**
+   * Show one day's hours, and bring the resolved hour into view.
+   *
+   * The scroll here is horizontal and confined to the strip, so it never moves
+   * the page (research R7). It runs on a *day* change only — choosing an hour
+   * must leave everything exactly where the visitor touched it (FR-013).
+   */
+  function showHours(day) {
+    const hours = hoursForDay(day);
+    // FR-010: keep the visitor's clock hour when they switch days, falling back
+    // to the nearest hour this day actually has. On first load there is no
+    // previous choice, so the current hour wins.
+    chosenHour = resolveChosenHour(hours, chosenHour, nowLabel);
+
+    renderHours(hoursEl, day, nowLabel);
+    renderHourDetail(hourDetailEl, day, hourFor(day, chosenHour), hoursEl);
+    revealHour(hoursEl, chosenHour, prefersReducedMotion());
   }
 
   /**
@@ -52,8 +94,10 @@ async function start() {
   function revealDetail() {
     if (!detailEl?.scrollIntoView) return;
 
-    const reduced = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    detailEl.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+    detailEl.scrollIntoView({
+      block: 'nearest',
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth'
+    });
   }
 
   /**
@@ -64,11 +108,14 @@ async function start() {
    */
   function show(forecastSet, options) {
     currentDays = forecastSet.days;
-    detailEl = renderForecast(root, forecastSet, options);
+    nowLabel = currentHourLabel(Date.now(), forecastSet.utcOffsetSeconds);
+    ({ detailEl, hoursEl, hourDetailEl } = renderForecast(root, forecastSet, options));
     // FR-004 on first load; FR-015 on a refresh — one call covers both, and
     // the day-rollover fallback comes free.
     selectedDate = resolveSelectedDate(currentDays, selectedDate);
-    renderDetail(detailEl, dayFor(selectedDate), root);
+    const day = dayFor(selectedDate);
+    renderDetail(detailEl, day, root);
+    showHours(day);
   }
 
   /**
@@ -90,7 +137,31 @@ async function start() {
 
     selectedDate = day.date;
     renderDetail(detailEl, day, root);
+    showHours(day);
     revealDetail();
+  });
+
+  /**
+   * One delegated listener for every hour tile (FR-006).
+   *
+   * Deliberately does the bare minimum: replace the panel, move the marking.
+   * No strip rebuild, no scroll, no request. The tile the visitor touched must
+   * still be exactly where they touched it when this returns (FR-013) — which
+   * is why there is no `revealHour` call here, and why `renderHours` is absent.
+   *
+   * The selector cannot overlap the day handler above: day controls carry
+   * `data-date`, hour tiles carry `data-hour`, and nothing carries both.
+   */
+  root.addEventListener('click', (event) => {
+    const tile = event.target.closest('button[data-hour]');
+    if (!tile || !root.contains(tile)) return;
+
+    const day = dayFor(selectedDate);
+    const hour = hourFor(day, tile.dataset.hour);
+    if (!hour) return;
+
+    chosenHour = hour.time;
+    renderHourDetail(hourDetailEl, day, hour, hoursEl);
   });
 
   const cached = readCache();

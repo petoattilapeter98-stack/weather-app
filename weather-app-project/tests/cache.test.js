@@ -28,6 +28,7 @@ function makeForecastSet(fetchedAt = NOW) {
     location: 'Tata, Hungary',
     sourceName: 'Open-Meteo',
     fetchedAt,
+    utcOffsetSeconds: 7200,
     days: Array.from({ length: 7 }, (_, index) => ({
       date: `2026-08-0${index + 1}`,
       isToday: index === 0,
@@ -47,7 +48,35 @@ function makeForecastSet(fetchedAt = NOW) {
         uvIndexMax: null,
         sunrise: '05:22',
         sunset: '20:23'
-      }
+      },
+      // Two hours are enough to prove the round trip; the same deliberate mix
+      // of a zero and an absent value applies here (003).
+      hours: [
+        {
+          time: '00:00',
+          condition: { category: 'clear', label: 'Clear sky', spriteId: 'weather-clear' },
+          temperature: 21,
+          apparent: 20,
+          precipChance: 0,
+          precipAmount: 0,
+          windSpeed: 5,
+          windDirection: 150,
+          humidity: 60,
+          uvIndex: 0
+        },
+        {
+          time: '01:00',
+          condition: { category: 'clear', label: 'Clear sky', spriteId: 'weather-clear' },
+          temperature: 20,
+          apparent: 19,
+          precipChance: 10,
+          precipAmount: 0.5,
+          windSpeed: 6,
+          windDirection: 155,
+          humidity: null,
+          uvIndex: 0
+        }
+      ]
     }))
   };
 }
@@ -246,11 +275,6 @@ describe('cache reads are defensive — a bad entry is a miss, never an error', 
 // ---------------------------------------------------------------------------
 
 describe('cache schema version (002)', () => {
-  test('is version 2 under a v2 key', () => {
-    assert.equal(SCHEMA_VERSION, 2);
-    assert.equal(CACHE_KEY, 'tata-weather-forecast-v2');
-  });
-
   test('a v1 entry under the old key is invisible to the reader', () => {
     const v1Days = makeForecastSet().days.map((day) => {
       const { detail, ...withoutDetail } = day;
@@ -300,12 +324,76 @@ describe('cache schema version (002)', () => {
     }
   });
 
-  test('writes under the v2 key and nowhere else', () => {
+  test('writes under the current key and nowhere else', () => {
     const storage = makeStorage();
     globalThis.localStorage = storage;
 
     writeCache(makeForecastSet());
 
-    assert.deepEqual([...storage._store.keys()], ['tata-weather-forecast-v2']);
+    assert.deepEqual([...storage._store.keys()], [CACHE_KEY]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 003 — schema v3.
+//
+// Days now carry an `hours` array. A v2 entry has none, so reading it would
+// show an empty strip for up to the full TTL — data that exists upstream but
+// was cached before the feature shipped. Same discard-and-refetch mechanism as
+// the v1 -> v2 bump; still no migration code (data-model §5).
+// ---------------------------------------------------------------------------
+
+describe('cache schema version (003)', () => {
+  test('is version 3 under a v3 key', () => {
+    assert.equal(SCHEMA_VERSION, 3);
+    assert.equal(CACHE_KEY, 'tata-weather-forecast-v3');
+  });
+
+  test('a v2 entry under the old key is invisible to the reader', () => {
+    const v2Days = makeForecastSet().days.map((day) => {
+      const { hours, ...withoutHours } = day;
+      return withoutHours;
+    });
+
+    globalThis.localStorage = makeStorage({
+      'tata-weather-forecast-v2': JSON.stringify({
+        schemaVersion: 2,
+        expiresAt: NOW + TTL_MS,
+        forecastSet: { ...makeForecastSet(), days: v2Days }
+      })
+    });
+
+    assert.equal(readCache(NOW), null, 'fresh v2 entry must not be served');
+    assert.equal(readStaleCache(), null, 'stale v2 entry must not be served either');
+  });
+
+  test('a v2 entry sitting under the v3 key is rejected by version, not by shape', () => {
+    globalThis.localStorage = makeStorage({
+      [CACHE_KEY]: JSON.stringify({
+        schemaVersion: 2,
+        expiresAt: NOW + TTL_MS,
+        forecastSet: makeForecastSet()
+      })
+    });
+
+    assert.equal(readCache(NOW), null);
+    assert.equal(readStaleCache(), null);
+  });
+
+  test('hours survive the JSON round trip, including a zero and a null', () => {
+    const storage = makeStorage();
+    globalThis.localStorage = storage;
+
+    writeCache(makeForecastSet());
+
+    const readBack = readCache(NOW);
+    assert.notEqual(readBack, null);
+    assert.equal(readBack.utcOffsetSeconds, 7200);
+    for (const day of readBack.days) {
+      assert.equal(day.hours.length, 2);
+      assert.equal(day.hours[0].time, '00:00');
+      assert.equal(day.hours[0].precipAmount, 0, 'a zero must survive the round trip');
+      assert.equal(day.hours[1].humidity, null, 'a null must survive as null');
+    }
   });
 });

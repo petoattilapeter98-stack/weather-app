@@ -67,7 +67,15 @@ describe('FORECAST_URL', () => {
       assert.ok(daily.includes(field), `missing daily field: ${field}`);
     }
     assert.equal(daily.length, 12);
-    assert.equal(new URL(FORECAST_URL).searchParams.get('hourly'), null);
+    // 003 note: this assertion used to require `hourly` to be absent, guarding
+    // 002's "no hourly breakdown" scope boundary. 003 deliberately crosses that
+    // boundary, so the guard now checks what still matters — that the nine
+    // *daily* detail fields did not migrate to the hourly block, which would
+    // break the daily table.
+    const hourly = new URL(FORECAST_URL).searchParams.get('hourly') ?? '';
+    for (const field of ['uv_index_max', 'sunrise', 'sunset']) {
+      assert.ok(!hourly.split(',').includes(field), `${field} must stay a daily field`);
+    }
   });
 
   test('carries no API key or credential', () => {
@@ -480,6 +488,264 @@ describe('normalizeForecast — placeholder days carry all-null detail', () => {
       for (const key of DETAIL_KEYS) {
         assert.equal(day.detail[key], null, key);
       }
+    }
+  });
+});
+
+/**
+ * A payload carrying the nine hourly fields, matching
+ * contracts/open-meteo-hourly-fields.md. 168 entries — 7 days x 24 — in one
+ * flat array per field, which is the shape the live endpoint returns.
+ */
+function hourlyPayload({ days = 7, offset = 7200 } = {}) {
+  const payload = detailedPayload();
+  const time = [];
+
+  for (let day = 0; day < days; day += 1) {
+    const date = payload.daily.time[day];
+    for (let hour = 0; hour < 24; hour += 1) {
+      time.push(`${date}T${String(hour).padStart(2, '0')}:00`);
+    }
+  }
+
+  const series = (fn) => time.map((_, index) => fn(index));
+
+  payload.utc_offset_seconds = offset;
+  payload.hourly = {
+    time,
+    weather_code: series((i) => i % 4),
+    temperature_2m: series((i) => 20 + (i % 15)),
+    apparent_temperature: series((i) => 21 + (i % 15)),
+    precipitation_probability: series((i) => i % 101),
+    precipitation: series((i) => (i % 5) * 0.5),
+    wind_speed_10m: series((i) => i % 30),
+    wind_direction_10m: series((i) => (i * 15) % 360),
+    relative_humidity_2m: series((i) => 30 + (i % 60)),
+    uv_index: series((i) => (i % 9) + 0.5)
+  };
+
+  return payload;
+}
+
+const HOURLY_KEYS = [
+  'time',
+  'condition',
+  'temperature',
+  'apparent',
+  'precipChance',
+  'precipAmount',
+  'windSpeed',
+  'windDirection',
+  'humidity',
+  'uvIndex'
+];
+
+describe('FORECAST_URL — hourly parameter (contract: open-meteo-hourly-fields.md)', () => {
+  test('requests the nine hourly fields from the same host', () => {
+    const url = new URL(FORECAST_URL);
+
+    // DC-001: the deployed CSP permits exactly one outbound origin. A different
+    // host here would pass every local test and fail silently in production.
+    assert.equal(url.origin, 'https://api.open-meteo.com');
+    assert.equal(
+      url.searchParams.get('hourly'),
+      'weather_code,temperature_2m,apparent_temperature,' +
+        'precipitation_probability,precipitation,' +
+        'wind_speed_10m,wind_direction_10m,' +
+        'relative_humidity_2m,uv_index'
+    );
+  });
+
+  test('leaves the daily parameter untouched', () => {
+    const url = new URL(FORECAST_URL);
+    assert.equal(url.searchParams.get('daily').split(',').length, 12);
+    assert.equal(url.searchParams.get('forecast_days'), '7');
+  });
+});
+
+describe('normalizeForecast — hourly grouping (FR-002, FR-024)', () => {
+  test('attaches each day the hours labelled with its own date', () => {
+    const set = normalizeForecast(hourlyPayload(), FETCHED_AT);
+
+    for (const day of set.days) {
+      assert.equal(day.hours.length, 24);
+      assert.equal(day.hours[0].time, '00:00');
+      assert.equal(day.hours[23].time, '23:00');
+    }
+  });
+
+  test('groups by date prefix rather than by slicing fixed 24s', () => {
+    // A short first day is the case that separates the two strategies: slicing
+    // would shift every subsequent day by the shortfall (research R3).
+    const payload = hourlyPayload();
+    payload.hourly.time.splice(0, 20); // day 0 keeps only 20:00-23:00
+    for (const key of Object.keys(payload.hourly)) {
+      if (key !== 'time') payload.hourly[key].splice(0, 20);
+    }
+
+    const set = normalizeForecast(payload, FETCHED_AT);
+
+    assert.equal(set.days[0].hours.length, 4);
+    assert.equal(set.days[0].hours[0].time, '20:00');
+    // The day that follows must be unaffected — this is the misalignment guard.
+    assert.equal(set.days[1].hours.length, 24);
+    assert.equal(set.days[1].hours[0].time, '00:00');
+  });
+
+  test('reads the hour count rather than assuming 24', () => {
+    const payload = hourlyPayload();
+    const keep = (value, index) => index % 24 !== 3; // drop 03:00 everywhere
+    payload.hourly.time = payload.hourly.time.filter(keep);
+    for (const key of Object.keys(payload.hourly)) {
+      if (key !== 'time') payload.hourly[key] = payload.hourly[key].filter(keep);
+    }
+
+    const set = normalizeForecast(payload, FETCHED_AT);
+
+    assert.equal(set.days[0].hours.length, 23);
+    assert.ok(!set.days[0].hours.some((hour) => hour.time === '03:00'));
+  });
+
+  test('a day with no matching hours gets an empty array, not undefined', () => {
+    const payload = hourlyPayload({ days: 3 });
+    const set = normalizeForecast(payload, FETCHED_AT);
+
+    assert.equal(set.days[2].hours.length, 24);
+    for (const day of set.days.slice(3)) {
+      assert.deepEqual(day.hours, []);
+    }
+  });
+
+  test('slices the time string and never reinterprets it as an instant', () => {
+    const set = normalizeForecast(hourlyPayload(), FETCHED_AT);
+    // Parsing would shift these by the visitor's own offset (data-model §1).
+    assert.equal(set.days[0].hours[13].time, '13:00');
+    assert.equal(set.days[6].hours[7].time, '07:00');
+  });
+});
+
+describe('normalizeForecast — hourly is optional (FR-017)', () => {
+  test('a payload with no hourly key still succeeds', () => {
+    const payload = detailedPayload();
+    const set = normalizeForecast(payload, FETCHED_AT);
+
+    assert.equal(set.days.length, FORECAST_DAYS);
+    for (const day of set.days) {
+      assert.deepEqual(day.hours, []);
+      // The daily table must keep working — losing hours must not lose detail.
+      assert.equal(day.detail.precipChance, day.detail.precipChance);
+      assert.ok(day.detail);
+    }
+  });
+
+  test('a malformed hourly object does not throw', () => {
+    for (const hourly of [null, 'nope', 42, {}, { time: 'not-an-array' }, []]) {
+      const payload = detailedPayload();
+      payload.hourly = hourly;
+      const set = normalizeForecast(payload, FETCHED_AT);
+      assert.equal(set.days.length, FORECAST_DAYS);
+      assert.deepEqual(set.days[0].hours, []);
+    }
+  });
+
+  test('placeholder days carry no hours', () => {
+    const payload = hourlyPayload();
+    payload.daily.time = [payload.daily.time[0], payload.daily.time[6]];
+    const set = normalizeForecast(payload, FETCHED_AT);
+
+    assert.equal(set.days[0].isAvailable, true);
+    assert.equal(set.days[1].isAvailable, false);
+    assert.deepEqual(set.days[1].hours, []);
+  });
+
+  test('entries with an unusable timestamp are dropped, not carried as gaps', () => {
+    const payload = hourlyPayload();
+    payload.hourly.time[5] = null;
+    payload.hourly.time[6] = 'quarter past';
+
+    const set = normalizeForecast(payload, FETCHED_AT);
+
+    assert.equal(set.days[0].hours.length, 22);
+    assert.ok(set.days[0].hours.every((hour) => /^\d{2}:\d{2}$/.test(hour.time)));
+  });
+});
+
+describe('normalizeForecast — hourly value handling (FR-016)', () => {
+  test('every hour carries all ten keys', () => {
+    const set = normalizeForecast(hourlyPayload(), FETCHED_AT);
+    const hour = set.days[0].hours[12];
+
+    assert.deepEqual(Object.keys(hour).sort(), [...HOURLY_KEYS].sort());
+  });
+
+  test('preserves 0 as a value, never as a gap', () => {
+    // The most likely bug in the feature: a dry, calm hour is a forecast, not a
+    // hole in the data.
+    const payload = hourlyPayload();
+    payload.hourly.precipitation[0] = 0;
+    payload.hourly.precipitation_probability[0] = 0;
+    payload.hourly.wind_speed_10m[0] = 0;
+    payload.hourly.wind_direction_10m[0] = 0;
+    payload.hourly.uv_index[0] = 0;
+    payload.hourly.temperature_2m[0] = 0;
+
+    const hour = normalizeForecast(payload, FETCHED_AT).days[0].hours[0];
+
+    assert.equal(hour.precipAmount, 0);
+    assert.equal(hour.precipChance, 0);
+    assert.equal(hour.windSpeed, 0);
+    assert.equal(hour.windDirection, 0);
+    assert.equal(hour.uvIndex, 0);
+    assert.equal(hour.temperature, 0);
+  });
+
+  test('normalises each field independently to null', () => {
+    const payload = hourlyPayload();
+    payload.hourly.temperature_2m[0] = null;
+    payload.hourly.apparent_temperature[0] = 'warm';
+    payload.hourly.humidity = undefined;
+    delete payload.hourly.relative_humidity_2m;
+
+    const hour = normalizeForecast(payload, FETCHED_AT).days[0].hours[0];
+
+    assert.equal(hour.temperature, null);
+    assert.equal(hour.apparent, null);
+    assert.equal(hour.humidity, null);
+    // Its neighbours survive — one bad field must not empty the hour.
+    assert.equal(hour.precipChance, 0);
+    assert.ok(hour.condition);
+  });
+
+  test('an unusable weather code still yields a drawable condition', () => {
+    const payload = hourlyPayload();
+    payload.hourly.weather_code[0] = null;
+
+    const hour = normalizeForecast(payload, FETCHED_AT).days[0].hours[0];
+
+    assert.ok(hour.condition);
+    assert.ok(hour.condition.spriteId);
+    assert.ok(hour.condition.label);
+  });
+});
+
+describe('normalizeForecast — utcOffsetSeconds echo (data-model §3)', () => {
+  test('echoes the offset the source used to label its times', () => {
+    assert.equal(normalizeForecast(hourlyPayload(), FETCHED_AT).utcOffsetSeconds, 7200);
+    assert.equal(
+      normalizeForecast(hourlyPayload({ offset: 0 }), FETCHED_AT).utcOffsetSeconds,
+      0
+    );
+    assert.equal(
+      normalizeForecast(hourlyPayload({ offset: -18000 }), FETCHED_AT).utcOffsetSeconds,
+      -18000
+    );
+  });
+
+  test('is null when the payload omits or mangles it', () => {
+    for (const offset of [undefined, null, 'two hours', NaN]) {
+      const payload = hourlyPayload();
+      payload.utc_offset_seconds = offset;
+      assert.equal(normalizeForecast(payload, FETCHED_AT).utcOffsetSeconds, null);
     }
   });
 });
