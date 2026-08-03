@@ -87,3 +87,4 @@ non-commercial use). Typeface is
 [Press Start 2P](https://fonts.google.com/specimen/Press+Start+2P) by CodeMan38,
 self-hosted under the SIL Open Font License — see
 [`public/assets/fonts/OFL.txt`](public/assets/fonts/OFL.txt).
+
