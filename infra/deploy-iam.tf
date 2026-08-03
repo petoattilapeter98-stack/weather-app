@@ -104,10 +104,16 @@ data "aws_iam_policy_document" "deploy" {
     resources = [aws_s3_bucket.site.arn]
   }
 
+  # GetInvalidation is what `aws cloudfront wait invalidation-completed` polls.
+  # Without it the invalidation is still created and still completes — only the
+  # waiter fails, which then fails the deploy after the work has already been done.
   statement {
-    sid       = "InvalidateDistribution"
-    effect    = "Allow"
-    actions   = ["cloudfront:CreateInvalidation"]
+    sid    = "InvalidateDistribution"
+    effect = "Allow"
+    actions = [
+      "cloudfront:CreateInvalidation",
+      "cloudfront:GetInvalidation",
+    ]
     resources = [aws_cloudfront_distribution.site.arn]
   }
 }
