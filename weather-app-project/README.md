@@ -2,7 +2,10 @@
 
 A seven-day weather forecast for **Tata, Hungary**, drawn in retro pixel art.
 Pick any day to see its detail — feels-like temperatures, rain, wind, UV, and
-sunrise/sunset — in a table below the forecast bar.
+sunrise/sunset — in a table below the forecast bar. Below that, an hour-by-hour
+strip shows how the day unfolds; pick an hour for its full nine values. The
+hour you are looking at follows you when you switch days, so comparing
+"Saturday at 16:00" with "Sunday at 16:00" is one click per day.
 
 One static page. No framework, no bundler, no build step, and zero dependencies —
 what you edit in `public/` is exactly what gets deployed.
@@ -38,9 +41,11 @@ pure static site with no backend and nowhere for a secret to leak. The response
 is normalised into exactly seven days, cached in `localStorage` for 30 minutes,
 and rendered as pixel-art sprites chosen from the day's WMO weather code.
 
-Each day's detail values ride along in that same request, so switching between
-days costs no network call at all — the whole week's detail is already in
-memory by the time the page has painted.
+Each day's detail values and all 168 hourly records ride along in that same
+request, so switching between days or hours costs no network call at all — the
+whole week is already in memory by the time the page has painted. Adding the
+hourly fields took the response from about 1.5 KB to about 11 KB and the
+request count from one to one.
 
 ```text
 public/                 the deployable artifact — upload this directory as-is
@@ -50,6 +55,7 @@ public/                 the deployable artifact — upload this directory as-is
 │   ├── weather-codes.js  WMO code -> sprite category + label   (pure)
 │   ├── format.js         date / temperature / wind / time strings  (pure)
 │   ├── selection.js      which day is selected, incl. rollover   (pure)
+│   ├── hours.js          which hour is chosen, incl. carry-over  (pure)
 │   ├── weather-api.js    fetch + normalise the forecast
 │   ├── cache.js          localStorage with a 30-minute TTL
 │   ├── render.js         DOM for the loading / ready / error states
@@ -59,8 +65,8 @@ public/                 the deployable artifact — upload this directory as-is
 tests/                  node --test over the pure modules
 ```
 
-The split that matters: **pure modules** (`weather-codes`, `format`, and
-`normalizeForecast`) hold all the logic worth testing and touch neither the DOM
+The split that matters: **pure modules** (`weather-codes`, `format`, `hours`,
+`selection`, and `normalizeForecast`) hold all the logic worth testing and touch neither the DOM
 nor the network, so they run under plain `node --test` with no DOM shim. The
 impure modules stay deliberately thin.
 
@@ -74,6 +80,8 @@ model, the API and module contracts, and a quickstart of validation scenarios.
   seven-day pixel-art page
 - [`002-daily-forecast-detail/`](specs/002-daily-forecast-detail/) — the
   selected-day detail table
+- [`003-hourly-forecast-detail/`](specs/003-hourly-forecast-detail/) — the
+  hour-by-hour strip and chosen-hour panel
 
 Project principles are in
 [`.specify/memory/constitution.md`](.specify/memory/constitution.md). The load-bearing

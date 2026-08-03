@@ -37,6 +37,9 @@ function srOnly(text) {
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+/** The skip link's destination, and the hour panel's id (FR-018a). */
+const HOUR_PANEL_ID = 'hour-detail';
+
 /**
  * A weather sprite, referencing an inline <symbol> from index.html.
  *
@@ -191,7 +194,8 @@ function dayHeading(day) {
  * destroy the day control the visitor just activated and drop keyboard focus
  * to the body (research R2).
  *
- * @returns {HTMLElement} the detail region for `renderDetail` to write into
+ * @returns {{detailEl: HTMLElement, hoursEl: HTMLElement, hourDetailEl: HTMLElement}}
+ *   the three regions the other renderers write into
  */
 export function renderForecast(rootEl, forecastSet, { isStale = false } = {}) {
   rootEl.replaceChildren();
@@ -213,18 +217,37 @@ export function renderForecast(rootEl, forecastSet, { isStale = false } = {}) {
   }
   rootEl.append(list);
 
-  // DOM order is fixed: notice -> bar -> detail -> freshness. The detail
-  // region sits directly after the bar (FR-002) and the freshness stamp stays
-  // the last thing on the page.
+  // DOM order is fixed: notice -> bar -> daily detail -> skip link -> hourly
+  // strip -> hour panel -> freshness. The daily detail sits directly after the
+  // bar (002 FR-002), the strip directly after it (003 FR-001), and the
+  // freshness stamp stays the last thing on the page.
   const detail = el('section', 'detail');
   detail.dataset.detailRegion = '';
   rootEl.append(detail);
+
+  // A real anchor, so it needs no JavaScript and works with browser
+  // find-and-jump. It is the agreed substitute for roving-tabindex arrow-key
+  // navigation: every tile stays an ordinary Tab stop, and anyone uninterested
+  // in the hours escapes all of them in one activation (FR-018a, research R9).
+  const skip = el('a', 'skip-link', 'Skip the hourly forecast');
+  skip.href = `#${HOUR_PANEL_ID}`;
+  rootEl.append(skip);
+
+  const hours = el('section', 'hours-region');
+  hours.dataset.hoursRegion = '';
+  rootEl.append(hours);
+
+  const hourDetail = el('section', 'hour-detail');
+  hourDetail.id = HOUR_PANEL_ID;
+  // Focusable only as a skip-link destination, never in the tab order itself.
+  hourDetail.tabIndex = -1;
+  rootEl.append(hourDetail);
 
   rootEl.append(
     el('p', 'freshness', lastUpdatedLabel(forecastSet.fetchedAt, Date.now()))
   );
 
-  return detail;
+  return { detailEl: detail, hoursEl: hours, hourDetailEl: hourDetail };
 }
 
 /**
@@ -282,6 +305,221 @@ export function renderDetail(detailEl, day, barEl) {
     detailEl.setAttribute('aria-atomic', 'true');
     detailEl.dataset.live = 'on';
   }
+}
+
+/**
+ * One hour of the strip, as a real <button>.
+ *
+ * Four values and no more (FR-003). The strip's whole reason for existing is
+ * that a day can be read in one sweep; a fifth value per tile would make it the
+ * dense grid the feature was specified to avoid.
+ *
+ * A plain button for the same reason the day controls are: it is keyboard
+ * operable with no roving-tabindex machinery. Twenty-four of them is a lot of
+ * Tab stops, which is what the skip link exists to answer (research R9).
+ */
+function renderHour(hour, isPast) {
+  const item = el('li', 'hour-slot');
+
+  const button = el('button', 'hour');
+  button.type = 'button';
+  button.dataset.hour = hour.time;
+  if (isPast) button.classList.add('hour--past');
+
+  button.append(el('p', 'hour__time', hour.time));
+
+  const art = el('div', 'hour__art');
+  art.append(sprite(hour.condition.spriteId));
+  button.append(art);
+
+  const temp = el('p', 'hour__temp');
+  temp.append(srOnly('Temperature '), document.createTextNode(temperatureLabel(hour.temperature)));
+  button.append(temp);
+
+  const rain = el('p', 'hour__rain');
+  rain.append(srOnly('Chance of rain '), document.createTextNode(percentLabel(hour.precipChance)));
+  button.append(rain);
+
+  // Names the action rather than restating the tile, which the button's own
+  // text already announces.
+  button.append(srOnly(`Show the full forecast for ${hour.time}`));
+
+  item.append(button);
+  return item;
+}
+
+/**
+ * The hourly strip for one day (FR-001, FR-002).
+ *
+ * Called on a data load and on a day selection — never when only the chosen
+ * hour changed. Rebuilding here would destroy the tile the visitor just
+ * activated, drop keyboard focus, and move the strip under their finger, which
+ * FR-013 forbids (research R8). Moving the chosen marking is `markChosenHour`.
+ *
+ * Reads `hours.length` rather than assuming 24: the provider's uniform grid is
+ * an observation, not a guarantee (FR-024, research R2).
+ *
+ * @param {HTMLElement} hoursEl the region returned by `renderForecast`
+ * @param {object} day a DailyForecast, including its `hours`
+ * @param {string|null} nowLabel the current hour in the provider's frame, or null
+ */
+export function renderHours(hoursEl, day, nowLabel) {
+  hoursEl.replaceChildren();
+  if (!day) return;
+
+  hoursEl.dataset.hoursDate = day.date;
+
+  const hours = Array.isArray(day.hours) ? day.hours : [];
+
+  if (hours.length === 0) {
+    // Either a placeholder day or a day the provider sent no hours for. Say so
+    // plainly — never an empty strip, and never invented hours (FR-017). The
+    // daily table above is untouched and keeps working.
+    hoursEl.append(
+      el('p', 'hours__empty', 'No hour-by-hour forecast is available for this day.')
+    );
+    return;
+  }
+
+  const list = el('ul', 'hours');
+  for (const hour of hours) {
+    // Only today has a past. On any other day every hour is still ahead.
+    const isPast = Boolean(day.isToday && nowLabel && hour.time < nowLabel);
+    list.append(renderHour(hour, isPast));
+  }
+  hoursEl.append(list);
+}
+
+/**
+ * The nine FR-007 values for one hour, in the order the spec fixes them.
+ *
+ * A closed list, like DETAIL_ROWS above. Note that every formatter here already
+ * existed for the daily table — the hourly values are the same quantities in
+ * the same units, so `format.js` needed no change at all (research R5). The
+ * `0`-versus-`null` discipline comes along with them.
+ */
+const HOUR_ROWS = [
+  ['Temperature', (h) => temperatureLabel(h.temperature)],
+  ['Feels like', (h) => temperatureLabel(h.apparent)],
+  ['Condition', (h) => h.condition?.label ?? NO_VALUE],
+  ['Chance of rain', (h) => percentLabel(h.precipChance)],
+  ['Rainfall', (h) => precipitationLabel(h.precipAmount)],
+  ['Wind', (h) => windSpeedLabel(h.windSpeed)],
+  ['Wind from', (h) => windDirectionLabel(h.windDirection)],
+  ['Humidity', (h) => percentLabel(h.humidity)],
+  ['UV index', (h) => uvIndexLabel(h.uvIndex)]
+];
+
+/**
+ * Move the chosen state onto the tile whose hour matches, and off every other.
+ *
+ * Sets attributes on existing tiles and nothing else — the same discipline as
+ * `markSelected`, and for a sharper reason: FR-013 forbids the strip moving or
+ * reflowing when an hour is chosen, and rebuilding a tile would both drop
+ * keyboard focus and shift the tile out from under the visitor's finger.
+ *
+ * A no-op when there is no strip or the strip has no tiles.
+ */
+function markChosenHour(hoursEl, label) {
+  if (!hoursEl) return;
+
+  for (const tile of hoursEl.querySelectorAll('button[data-hour]')) {
+    const isChosen = tile.dataset.hour === label;
+    tile.classList.toggle('hour--chosen', isChosen);
+    if (isChosen) {
+      tile.setAttribute('aria-current', 'true');
+    } else {
+      tile.removeAttribute('aria-current');
+    }
+  }
+}
+
+/**
+ * Replace the hour panel with one hour's nine values (FR-007), or with the
+ * not-available message when the day has no hours (FR-017).
+ *
+ * Touches the panel and the tiles' chosen state, and nothing else. It must
+ * never rebuild the strip, move it, or scroll the page — see `renderHours`.
+ *
+ * A description list for the same reason the daily table is one: these are
+ * label/value pairs, not a grid, and a <dl> both announces correctly and
+ * reflows to a single column at 320px.
+ *
+ * @param {HTMLElement} hourDetailEl the panel returned by `renderForecast`
+ * @param {object} day the DailyForecast the hour belongs to
+ * @param {object|null} hour the chosen HourlyForecast
+ * @param {HTMLElement} [hoursEl] the strip, for moving the chosen state
+ */
+export function renderHourDetail(hourDetailEl, day, hour, hoursEl) {
+  hourDetailEl.replaceChildren();
+  markChosenHour(hoursEl, hour?.time ?? null);
+
+  if (!day) return;
+
+  if (!hour) {
+    // Nothing to show, and the strip is already saying why. Keep the panel
+    // empty rather than repeating the message twice on one screen.
+    delete hourDetailEl.dataset.hourTime;
+    return;
+  }
+
+  hourDetailEl.dataset.hourTime = hour.time;
+
+  // Names the hour *and* its day, so the panel can never be mistaken for
+  // another day's hour after a day switch (FR-008).
+  hourDetailEl.append(
+    el('h3', 'hour-detail__heading', `${dayHeading(day)} at ${hour.time}`)
+  );
+
+  const list = el('dl', 'hour-detail__list');
+  for (const [label, format] of HOUR_ROWS) {
+    const row = el('div', 'hour-detail__row');
+    row.append(
+      el('dt', 'hour-detail__label', label),
+      el('dd', 'hour-detail__value', format(hour))
+    );
+    list.append(row);
+  }
+  hourDetailEl.append(list);
+
+  // Same deferred-live trick as the daily table: the panel is populated on the
+  // initial render with no visitor input at all (FR-010), and announcing that
+  // would talk over the page load. Every later change is announced (FR-019).
+  if (hourDetailEl.dataset.live !== 'on') {
+    hourDetailEl.setAttribute('aria-live', 'polite');
+    hourDetailEl.setAttribute('aria-atomic', 'true');
+    hourDetailEl.dataset.live = 'on';
+  }
+}
+
+/**
+ * Scroll the strip so a given hour is visible, centred where there is room.
+ *
+ * Sets the container's **own** `scrollLeft`. It must never be tempting to reach
+ * for `tile.scrollIntoView()` here: that walks every scrollable ancestor, so
+ * pulling a tile into view horizontally also scrolls the *page* vertically —
+ * which is exactly what FR-013 forbids when an hour is chosen. Keeping the
+ * scroll inside the container is what lets FR-011 and FR-013 both hold
+ * (research R7).
+ *
+ * A no-op when the strip is not scrollable or the hour is not present.
+ *
+ * @param {HTMLElement} hoursEl
+ * @param {string|null} label
+ * @param {boolean} [instant] true when the visitor has asked for reduced motion
+ */
+export function revealHour(hoursEl, label, instant = false) {
+  if (!hoursEl || !label) return;
+
+  const list = hoursEl.querySelector('.hours');
+  const tile = hoursEl.querySelector(`button[data-hour="${label}"]`);
+  if (!list || !tile || typeof list.scrollTo !== 'function') return;
+
+  const left = tile.offsetLeft - (list.clientWidth - tile.offsetWidth) / 2;
+  list.scrollTo({
+    left: Math.max(0, left),
+    behavior: instant ? 'auto' : 'smooth'
+  });
 }
 
 /**

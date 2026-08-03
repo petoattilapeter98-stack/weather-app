@@ -301,3 +301,218 @@ body {
     white-space: normal;
   }
 }
+
+/* --- Skip link ------------------------------------------------------------ */
+/* Every hour tile is an ordinary Tab stop, which is correct but means ~24 of
+   them. This is the escape hatch, and the reason no roving-tabindex widget was
+   built (FR-018a, research R9). Hidden until focused, fully visible while it
+   holds focus. */
+
+.skip-link {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+.skip-link:focus-visible,
+.skip-link:focus {
+  position: static;
+  display: block;
+  width: auto;
+  height: auto;
+  margin: 1rem 0 0;
+  padding: 0.6rem 0.75rem;
+  overflow: visible;
+  clip: auto;
+  font-size: 0.7rem;
+  text-align: center;
+}
+
+/* --- Hourly strip --------------------------------------------------------- */
+/* Sits directly below the daily detail (FR-001). Scrolls within itself and
+   never lets the page scroll sideways (FR-021). */
+
+.hours-region {
+  margin-top: 1.25rem;
+}
+
+.hours {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.5rem 0.25rem;
+  /* The strip owns its overflow. This is what keeps sideways movement inside
+     the component instead of on the page (FR-021, SC-005). */
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+  /* Momentum scrolling on touch without hijacking vertical page scroll. */
+  overscroll-behavior-x: contain;
+}
+
+.hour-slot {
+  display: flex;
+}
+
+/* 2.5rem tiles, and the arithmetic is worth writing down because the obvious
+   answer is wrong. At 320px the page keeps 1rem of padding each side, leaving
+   288px — but the strip is not 288px wide: its region border takes 4px and its
+   own padding another 8px, leaving 276px of actual track.
+
+     40px tiles + 4px gaps -> 6 fit in 260px, with 16px to spare
+     48px tiles + 4px gaps -> only 5 fit
+
+   So six-at-320px (SC-010) needs 40px, not the 48px a naive 288 ÷ 6 suggests.
+   The 16px of slack shows a sliver of the seventh tile, which is also the
+   cheapest possible answer to "more hours exist that way" (VS-006). */
+.hour {
+  flex: 0 0 2.5rem;
+  display: grid;
+  gap: 0.15rem;
+  justify-items: center;
+  padding: 0.4rem 0.1rem;
+  width: 2.5rem;
+}
+
+/* The narrow --mono face, not --pixel: "16:00" is five characters and must
+   stay a full clock time at 48px wide (VS-005). */
+.hour__time {
+  font-size: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.hour__art {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.hour__temp,
+.hour__rain {
+  font-size: 0.6rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.hours__empty {
+  font-size: 0.75rem;
+  line-height: 1.7;
+  text-align: center;
+  padding: 1.5rem 0.5rem;
+}
+
+/* Roomier tiles once there is width for them; the strip still scrolls, since
+   24 hours never fit at any supported width. */
+@media (min-width: 34rem) {
+  .hour {
+    flex-basis: 3.5rem;
+    width: 3.5rem;
+    padding: 0.5rem 0.15rem;
+  }
+
+  .hour__time,
+  .hour__temp,
+  .hour__rain {
+    font-size: 0.65rem;
+  }
+
+  .hour__art {
+    width: 1.5rem;
+    height: 1.5rem;
+  }
+}
+
+/* --- Chosen-hour panel ---------------------------------------------------- */
+/* Sits directly below the strip (FR-007). Content below the strip, never
+   above: that placement is why re-rendering this panel cannot shift the
+   timeline the visitor is pointing at. */
+
+.hour-detail {
+  margin-top: 0.5rem;
+  padding: 1rem;
+  /* Load-bearing, and the least obvious rule in this file.
+
+     The nine rows are fixed in number, but not in height: "Thunderstorm with
+     heavy hail" wraps to two lines at 320px where "Clear" does not. Without a
+     floor, choosing an hour changes the document height, the browser clamps
+     the scroll position of a visitor near the page bottom, and the page moves
+     under them — with no scroll call made anywhere. Reserving the space is the
+     whole fix (research R7a, the second half of FR-013). */
+  min-height: 17rem;
+}
+
+/* Focused only as the skip link's destination; it is not a tab stop itself, so
+   it must not advertise a focus ring the way an interactive control would. */
+.hour-detail:focus {
+  outline: none;
+}
+
+.hour-detail__heading {
+  font-size: 0.7rem;
+  line-height: 1.6;
+  margin-bottom: 0.9rem;
+  text-align: center;
+}
+
+.hour-detail__list {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0.15rem;
+}
+
+.hour-detail__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.35rem 0.25rem;
+}
+
+.hour-detail__label {
+  font-size: 0.7rem;
+}
+
+.hour-detail__value {
+  font-size: 0.75rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 34rem) {
+  .hour-detail {
+    padding: 1.25rem 1.5rem;
+    /* Wider rows wrap less, so less space needs reserving. */
+    min-height: 15rem;
+  }
+
+  .hour-detail__heading {
+    font-size: 0.8rem;
+  }
+}
+
+/* Three columns of three, matching the daily table's shape at this width. */
+@media (min-width: 48rem) {
+  .hour-detail__list {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 0.15rem 1.5rem;
+  }
+
+  .hour-detail {
+    min-height: 9rem;
+  }
+}
+
+@media (max-width: 22rem) {
+  .hour-detail {
+    padding: 0.85rem 0.6rem;
+    /* Narrower still: assume more rows wrap, not fewer. */
+    min-height: 19rem;
+  }
+
+  .hour-detail__row {
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
+  }
+}

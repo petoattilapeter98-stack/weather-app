@@ -23,6 +23,15 @@ export const FORECAST_URL =
   ',precipitation_probability_max,precipitation_sum' +
   ',wind_speed_10m_max,wind_direction_10m_dominant' +
   ',uv_index_max,sunrise,sunset' +
+  // Nine hourly fields on the same request, verified live against the endpoint
+  // on 2026-08-03. Two things ride on them being *here* rather than in a second
+  // call: the request count stays at one (FR-014, Constitution IV), and the
+  // host stays the single origin the deployed CSP permits — a different host
+  // would pass every local test and fail silently in production (DC-001).
+  '&hourly=weather_code,temperature_2m,apparent_temperature' +
+  ',precipitation_probability,precipitation' +
+  ',wind_speed_10m,wind_direction_10m' +
+  ',relative_humidity_2m,uv_index' +
   '&timezone=Europe%2FBudapest' +
   '&forecast_days=7';
 
@@ -149,6 +158,70 @@ function detailFrom(daily, index) {
   };
 }
 
+/**
+ * The nine FR-007 values for one hour, plus its time and condition.
+ *
+ * Same per-field discipline as `detailFrom`: a value the provider omitted, sent
+ * as null, or sent as a non-number becomes null for that field alone, and a
+ * genuine 0 — dry, calm, dark — is preserved as 0.
+ */
+function hourlyFrom(hourly, index, time) {
+  return {
+    time,
+    condition: conditionFromCode(elementAt(hourly.weather_code, index)),
+    temperature: numberOrNull(elementAt(hourly.temperature_2m, index)),
+    apparent: numberOrNull(elementAt(hourly.apparent_temperature, index)),
+    precipChance: numberOrNull(elementAt(hourly.precipitation_probability, index)),
+    precipAmount: numberOrNull(elementAt(hourly.precipitation, index)),
+    windSpeed: numberOrNull(elementAt(hourly.wind_speed_10m, index)),
+    windDirection: numberOrNull(elementAt(hourly.wind_direction_10m, index)),
+    humidity: numberOrNull(elementAt(hourly.relative_humidity_2m, index)),
+    uvIndex: numberOrNull(elementAt(hourly.uv_index, index))
+  };
+}
+
+/**
+ * Group a flat `hourly` block into `YYYY-MM-DD` -> HourlyForecast[].
+ *
+ * The provider sends one flat 168-element array per field, not a per-day
+ * nesting, so the hours have to be attributed to days here.
+ *
+ * Grouped by date prefix rather than sliced into fixed 24-hour windows, and
+ * that distinction matters twice. It survives a short or gappy first day, where
+ * slicing would misalign every day after it. And it makes the 23-vs-24-vs-25
+ * question moot: a day gets exactly the hours the provider labelled with its
+ * date, whatever the count (FR-024, research R2/R3).
+ *
+ * Never fails. An unusable block yields an empty map, which leaves every day
+ * with `hours: []` and the daily table working (FR-017).
+ */
+function hoursByDate(hourly) {
+  const byDate = new Map();
+
+  if (!hourly || typeof hourly !== 'object' || !Array.isArray(hourly.time)) {
+    return byDate;
+  }
+
+  hourly.time.forEach((value, index) => {
+    // Sliced, never parsed. `timezone=` means the provider already shifted these
+    // into its own fixed offset and dropped the suffix, so building a Date would
+    // re-interpret them in the visitor's zone — the same trap documented for
+    // sunrise and sunset above.
+    if (typeof value !== 'string' || !ISO_LOCAL_DATETIME.test(value)) return;
+
+    const date = value.slice(0, 10);
+    if (toUtcMs(date) === null) return;
+
+    const list = byDate.get(date);
+    const hour = hourlyFrom(hourly, index, value.slice(11, 16));
+
+    if (list) list.push(hour);
+    else byDate.set(date, [hour]);
+  });
+
+  return byDate;
+}
+
 function placeholderDay(date, isToday) {
   return {
     date,
@@ -157,7 +230,8 @@ function placeholderDay(date, isToday) {
     tempMax: null,
     tempMin: null,
     isAvailable: false,
-    detail: emptyDetail()
+    detail: emptyDetail(),
+    hours: []
   };
 }
 
@@ -205,6 +279,10 @@ export function normalizeForecast(rawJson, fetchedAtMs) {
     }
   });
 
+  // Hourly is optional throughout: a payload with usable `daily` and unusable
+  // `hourly` is a success, not a failure (FR-017).
+  const hourlyByDate = hoursByDate(rawJson.hourly);
+
   const days = [];
   for (let offset = 0; offset < FORECAST_DAYS; offset += 1) {
     const date = toIsoDate(startMs + offset * DAY_MS);
@@ -223,7 +301,9 @@ export function normalizeForecast(rawJson, fetchedAtMs) {
       tempMax: numberOrNull(elementAt(daily.temperature_2m_max, index)),
       tempMin: numberOrNull(elementAt(daily.temperature_2m_min, index)),
       isAvailable: true,
-      detail: detailFrom(daily, index)
+      detail: detailFrom(daily, index),
+      // Always an array, never undefined, so no consumer needs a guard.
+      hours: hourlyByDate.get(date) ?? []
     });
   }
 
@@ -231,6 +311,10 @@ export function normalizeForecast(rawJson, fetchedAtMs) {
     location: LOCATION_NAME,
     sourceName: SOURCE_NAME,
     fetchedAt: fetchedAtMs,
+    // The offset the provider labelled its hourly times with. Kept so "now" can
+    // be computed in the same frame as the labels rather than in the visitor's
+    // timezone (data-model §3).
+    utcOffsetSeconds: numberOrNull(rawJson.utc_offset_seconds),
     days
   };
 }

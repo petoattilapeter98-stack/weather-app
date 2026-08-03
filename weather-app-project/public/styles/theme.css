@@ -347,3 +347,144 @@ body {
   /* Keep the ring readable when the card behind it is already lit. */
   box-shadow: inset -2px -2px 0 rgba(16, 15, 28, 0.5), inset 2px 2px 0 rgba(244, 244, 244, 0.35);
 }
+
+/* --- Skip link ------------------------------------------------------------ */
+
+.skip-link {
+  color: var(--ink-accent);
+  font-family: var(--mono);
+  text-decoration: underline;
+}
+
+.skip-link:focus-visible,
+.skip-link:focus {
+  background: var(--bg-panel-lit);
+  border: 2px solid var(--edge-light);
+  color: var(--snow);
+  outline: 3px solid var(--ink-accent);
+  outline-offset: 2px;
+  text-decoration: none;
+}
+
+/* --- Hourly strip --------------------------------------------------------- */
+
+.hours-region {
+  background: var(--bg-panel);
+  border: 2px solid var(--edge-dark);
+  box-shadow: inset -2px -2px 0 rgba(16, 15, 28, 0.5), inset 2px 2px 0 rgba(65, 166, 246, 0.25);
+}
+
+/* A chunky, squared-off scrollbar rather than the platform default — and it is
+   doing real work beyond decoration: a visible track is what tells the visitor
+   more hours exist past the edge (VS-006). */
+.hours {
+  scrollbar-color: var(--edge-light) var(--bg);
+}
+
+.hours::-webkit-scrollbar {
+  height: 0.6rem;
+}
+
+.hours::-webkit-scrollbar-track {
+  background: var(--bg);
+  border: 2px solid var(--edge-dark);
+}
+
+.hours::-webkit-scrollbar-thumb {
+  background: var(--edge-light);
+  border: 2px solid var(--edge-dark);
+}
+
+.hour {
+  background: var(--bg);
+  /* Same hard 2px edges as the day cards — no radius, no blur. */
+  border: 2px solid var(--edge-dark);
+  box-shadow: inset -2px -2px 0 rgba(16, 15, 28, 0.5);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  appearance: none;
+}
+
+.hour__time {
+  color: var(--ink-dim);
+}
+
+.hour__temp {
+  color: var(--ink);
+}
+
+.hour__rain {
+  color: var(--rain);
+}
+
+/* Hours already gone. Marked two ways so the distinction is not colour alone
+   (VS-004): dimmed, and with the sunken inner edge inverted so the tile reads
+   as pressed-in rather than raised. Still legible, still clickable (FR-012). */
+.hour--past {
+  opacity: 0.5;
+  background: transparent;
+  box-shadow: inset 2px 2px 0 rgba(16, 15, 28, 0.6);
+}
+
+.hour--past .hour__rain {
+  color: var(--ink-dim);
+}
+
+.hour:focus-visible {
+  outline: 3px solid var(--ink-accent);
+  outline-offset: 2px;
+}
+
+.hours__empty {
+  color: var(--ink-dim);
+  font-family: var(--mono);
+}
+
+/* --- Chosen-hour panel ---------------------------------------------------- */
+
+.hour-detail {
+  background: var(--bg-panel);
+  border: 2px solid var(--edge-dark);
+  box-shadow: inset -2px -2px 0 rgba(16, 15, 28, 0.5), inset 2px 2px 0 rgba(65, 166, 246, 0.25);
+}
+
+.hour-detail__heading {
+  font-family: var(--pixel);
+  color: var(--ink-accent);
+}
+
+.hour-detail__label {
+  color: var(--ink-dim);
+}
+
+.hour-detail__value {
+  color: var(--ink);
+}
+
+.hour-detail__row + .hour-detail__row {
+  border-top: 1px solid rgba(65, 166, 246, 0.25);
+}
+
+/* The chosen hour, marked three ways so it never depends on colour alone
+   (VS-002, VS-004): an inverted palette block, a bright squared-off ring, and
+   the raised inner edge the other tiles do not have. */
+.hour--chosen {
+  background: var(--bg-panel-lit);
+  border-color: var(--edge-light);
+  box-shadow:
+    inset -2px -2px 0 rgba(16, 15, 28, 0.5),
+    inset 2px 2px 0 rgba(244, 244, 244, 0.35),
+    0 0 0 2px var(--edge-light);
+}
+
+.hour--chosen .hour__time,
+.hour--chosen .hour__rain {
+  color: var(--snow);
+}
+
+/* A chosen hour that is also past keeps its marking at full strength — the
+   visitor put it there deliberately, so it must not read as de-emphasised. */
+.hour--chosen.hour--past {
+  opacity: 1;
+}
