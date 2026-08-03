@@ -52,6 +52,25 @@ variable "github_deploy_branch" {
   default     = "main"
 }
 
+variable "github_owner_id" {
+  description = <<-EOT
+    Numeric GitHub id of the repository owner. GitHub embeds this in the OIDC
+    subject claim so that renaming or re-creating a repository cannot be used to
+    impersonate it. Find it with: gh api users/<owner> --jq .id
+  EOT
+  type        = string
+  default     = "246699977"
+}
+
+variable "github_repository_id" {
+  description = <<-EOT
+    Numeric GitHub id of the repository. See github_owner_id.
+    Find it with: gh api repos/<owner>/<repo> --jq .id
+  EOT
+  type        = string
+  default     = "1317232643"
+}
+
 variable "create_github_oidc_provider" {
   description = <<-EOT
     Create the account-wide GitHub OIDC provider. Set to false if the account

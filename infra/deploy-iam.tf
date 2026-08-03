@@ -27,6 +27,27 @@ locals {
     ) : (
     data.aws_iam_openid_connect_provider.github[0].arn
   )
+
+  github_owner     = split("/", var.github_repo)[0]
+  github_repo_name = split("/", var.github_repo)[1]
+
+  # GitHub issues OIDC tokens whose subject embeds immutable numeric ids:
+  #
+  #   repo:owner@<owner_id>/repo@<repo_id>:ref:refs/heads/<branch>
+  #
+  # so that renaming a repo, or deleting it and re-creating one with the same
+  # name, cannot be used to assume this role. The older tokens use the plain
+  # owner/repo form. Both are accepted: matching only the plain form is what
+  # made the first pipeline run fail with "Not authorized to perform
+  # sts:AssumeRoleWithWebIdentity", and dropping it entirely would break if
+  # GitHub ever falls back.
+  #
+  # These are exact strings, not wildcards. A wildcard over the ids would give
+  # back exactly the impersonation the ids exist to prevent.
+  github_oidc_subjects = [
+    "repo:${var.github_repo}:ref:refs/heads/${var.github_deploy_branch}",
+    "repo:${local.github_owner}@${var.github_owner_id}/${local.github_repo_name}@${var.github_repository_id}:ref:refs/heads/${var.github_deploy_branch}",
+  ]
 }
 
 data "aws_iam_policy_document" "deploy_assume_role" {
@@ -46,11 +67,13 @@ data "aws_iam_policy_document" "deploy_assume_role" {
     }
 
     # Pinned to one repo and one branch. Without this condition any GitHub
-    # repository on the internet could assume the role.
+    # repository on the internet could assume the role. Both subject formats
+    # are listed because IAM ORs the values of a single condition — see the
+    # locals block below for why there are two.
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/${var.github_deploy_branch}"]
+      values   = local.github_oidc_subjects
     }
   }
 }
