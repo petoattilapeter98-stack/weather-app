@@ -44,6 +44,29 @@
           </g>
         </symbol>
 
+        <!--
+          Clear night: crescent moon with three stars.
+
+          The night variants exist for one surface only — the current-conditions
+          panel, where the sprite is rendered at hero size and a sun at 22:00 is
+          plainly wrong. The forecast bar, the daily detail and the hourly strip
+          keep their daytime sprites at tile size (004 research R5), which is why
+          weather-codes.js still maps a clear sky to `weather-clear` and the
+          night substitution lives in current.js instead.
+        -->
+        <symbol id="weather-clear-night" viewBox="0 0 16 16">
+          <g class="s-moon">
+            <rect x="5" y="3" width="4" height="1" />
+            <rect x="4" y="4" width="4" height="1" />
+            <rect x="3" y="5" width="4" height="6" />
+            <rect x="4" y="11" width="4" height="1" />
+            <rect x="5" y="12" width="4" height="1" />
+            <rect x="11" y="3" width="1" height="1" />
+            <rect x="13" y="6" width="1" height="1" />
+            <rect x="12" y="10" width="1" height="1" />
+          </g>
+        </symbol>
+
         <!-- Partly cloudy: sun peeking out from behind a cloud -->
         <symbol id="weather-partly-cloudy" viewBox="0 0 16 16">
           <g class="s-sun">
@@ -54,6 +77,22 @@
             <rect x="3" y="2" width="4" height="4" />
             <rect x="2" y="3" width="6" height="2" />
             <rect x="4" y="1" width="2" height="6" />
+          </g>
+          <g class="s-cloud">
+            <rect x="4" y="9" width="11" height="4" />
+            <rect x="6" y="7" width="4" height="2" />
+            <rect x="9" y="8" width="4" height="1" />
+          </g>
+          <rect class="s-cloud-dark" x="5" y="13" width="9" height="1" />
+        </symbol>
+
+        <!-- Partly cloudy at night: crescent moon behind the same cloud form -->
+        <symbol id="weather-partly-cloudy-night" viewBox="0 0 16 16">
+          <g class="s-moon">
+            <rect x="4" y="1" width="2" height="1" />
+            <rect x="3" y="2" width="2" height="4" />
+            <rect x="4" y="6" width="2" height="1" />
+            <rect x="10" y="2" width="1" height="1" />
           </g>
           <g class="s-cloud">
             <rect x="4" y="9" width="11" height="4" />

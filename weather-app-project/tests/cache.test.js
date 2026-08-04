@@ -344,9 +344,21 @@ describe('cache schema version (002)', () => {
 // ---------------------------------------------------------------------------
 
 describe('cache schema version (003)', () => {
-  test('is version 4 under a v4 key', () => {
-    assert.equal(SCHEMA_VERSION, 4);
-    assert.equal(CACHE_KEY, 'tata-weather-forecast-v4');
+  // Superseded by 004's v5 bump; the current-version assertion now lives in the
+  // "schema v5" block at the end of this file, so there is one place to change
+  // on the next bump rather than two that can disagree.
+
+  test('a v4 entry under the old key is invisible to the reader', () => {
+    globalThis.localStorage = makeStorage({
+      'tata-weather-forecast-v4': JSON.stringify({
+        schemaVersion: 4,
+        expiresAt: NOW + TTL_MS,
+        forecastSet: makeForecastSet()
+      })
+    });
+
+    assert.equal(readCache(NOW), null, 'fresh v4 entry must not be served');
+    assert.equal(readStaleCache(), null, 'stale v4 entry must not be served either');
   });
 
   test('a v3 entry under the old key is invisible to the reader', () => {
@@ -412,5 +424,95 @@ describe('cache schema version (003)', () => {
       assert.equal(day.hours[0].precipAmount, 0, 'a zero must survive the round trip');
       assert.equal(day.hours[1].humidity, null, 'a null must survive as null');
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 004 — schema v5
+// ---------------------------------------------------------------------------
+
+describe('cache — schema v5 (004 FR-020, data-model §5)', () => {
+  test('the key and version moved together', () => {
+    assert.equal(CACHE_KEY, 'tata-weather-forecast-v5');
+    assert.equal(SCHEMA_VERSION, 5);
+  });
+
+  test('retention is unchanged at 30 minutes', () => {
+    // 004 answers the staleness question by disclosing the observation's age,
+    // not by refetching more often (Constitution IV). If this assertion ever
+    // fails, that trade was reopened without the spec being amended.
+    assert.equal(TTL_MS, 30 * 60 * 1000);
+  });
+
+  test('a v4 entry is discarded rather than served (the bump is the migration)', () => {
+    const storage = makeStorage({
+      'tata-weather-forecast-v4': JSON.stringify({
+        schemaVersion: 4,
+        expiresAt: NOW + TTL_MS,
+        forecastSet: makeForecastSet()
+      })
+    });
+    globalThis.localStorage = storage;
+
+    // Wrong key and wrong version: nothing to read under either name.
+    assert.equal(readCache(NOW), null);
+    assert.equal(readStaleCache(), null);
+  });
+
+  test('a v5-keyed entry still declaring version 4 is rejected', () => {
+    const storage = makeStorage({
+      [CACHE_KEY]: JSON.stringify({
+        schemaVersion: 4,
+        expiresAt: NOW + TTL_MS,
+        forecastSet: makeForecastSet()
+      })
+    });
+    globalThis.localStorage = storage;
+
+    assert.equal(readCache(NOW), null);
+  });
+
+  test('an entry whose current is null is kept and served, not rejected', () => {
+    // The case this guards is an upstream outage: a perfectly good seven-day
+    // forecast with no current block. Rejecting it would throw the whole
+    // forecast away over a missing panel (data-model §5).
+    const storage = makeStorage();
+    globalThis.localStorage = storage;
+
+    const set = makeForecastSet();
+    set.current = null;
+    writeCache(set);
+
+    const readBack = readCache(NOW);
+    assert.notEqual(readBack, null);
+    assert.equal(readBack.current, null);
+    assert.equal(readBack.days.length, 7);
+  });
+
+  test('a current block survives the JSON round trip, zeros and nulls intact', () => {
+    const storage = makeStorage();
+    globalThis.localStorage = storage;
+
+    const set = makeForecastSet();
+    set.current = {
+      time: '2026-07-31T12:00',
+      condition: { category: 'clear', label: 'Clear sky', spriteId: 'weather-clear' },
+      isDay: false,
+      temperature: 0,
+      apparent: -3.5,
+      windSpeed: 0,
+      windDirection: 0,
+      precipitation: 0,
+      humidity: null
+    };
+    writeCache(set);
+
+    const readBack = readCache(NOW).current;
+    assert.equal(readBack.time, '2026-07-31T12:00');
+    assert.equal(readBack.isDay, false, 'false must survive as false, not null');
+    assert.equal(readBack.temperature, 0, 'a zero must survive the round trip');
+    assert.equal(readBack.windSpeed, 0);
+    assert.equal(readBack.humidity, null, 'a null must survive as null');
+    assert.equal(readBack.apparent, -3.5);
   });
 });

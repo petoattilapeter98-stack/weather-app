@@ -32,6 +32,19 @@ export const FORECAST_URL =
   ',precipitation_probability,precipitation' +
   ',wind_speed_10m,wind_direction_10m' +
   ',relative_humidity_2m,uv_index' +
+  // Eight current fields on the same request, verified live against the endpoint
+  // on 2026-08-04. Same reasoning as the hourly block above: the request count
+  // stays at one (FR-007, FR-008, Constitution IV) and the host stays the single
+  // origin the deployed CSP permits (DC-001).
+  //
+  // Deliberately no `precipitation_probability`, which the endpoint *does* offer
+  // here. A probability is a forecast quantity whatever block it ships in, and
+  // FR-013 forbids forecast values in a panel labelled as observed conditions
+  // (research R4). Measured `precipitation` answers the same question in the
+  // present tense: right now it is either raining or it is not.
+  '&current=weather_code,temperature_2m,apparent_temperature' +
+  ',relative_humidity_2m,precipitation' +
+  ',wind_speed_10m,wind_direction_10m,is_day' +
   '&timezone=Europe%2FBudapest' +
   '&forecast_days=7' +
   // Pinned deliberately. Without `models=`, Open-Meteo serves its `best_match`
@@ -45,6 +58,12 @@ export const FORECAST_URL =
   // either would silently empty the UV row in both detail panels (002 FR-007,
   // 003 FR-007). `gfs_seamless` is the most accurate model that still returns
   // every field this URL asks for.
+  //
+  // This parameter is request-level, so it governs the `current=` block too —
+  // which made it 004's one blocking unknown. Verified live 2026-08-04: the
+  // pinned model returns a complete current block with all eight fields
+  // populated, 0.2 °C from the unpinned default on the headline temperature
+  // (004 research R1/R3). The pin stays.
   '&models=gfs_seamless';
 
 export const FORECAST_DAYS = 7;
@@ -132,6 +151,33 @@ function clockOrNull(value) {
     : null;
 }
 
+/**
+ * `YYYY-MM-DDTHH:MM` kept whole, or null.
+ *
+ * Unlike `clockOrNull` above, this deliberately does *not* slice the date off.
+ * The observation's age is computed from it (current.js), and an observation
+ * stamped 23:50 read at 00:05 is fifteen minutes old, not twenty-three hours
+ * and forty-five minutes old. The date is the only thing separating those two
+ * readings, and dropping it here would make the bug invisible except in the ten
+ * minutes either side of midnight (data-model §1).
+ */
+function datetimeOrNull(value) {
+  return typeof value === 'string' && ISO_LOCAL_DATETIME.test(value) ? value : null;
+}
+
+/**
+ * The provider's `is_day` as a tri-state.
+ *
+ * Three states, not two: "it is night" and "the source did not say" drive
+ * different sprite choices (FR-015). Collapsing the second into `false` would
+ * hang a moon over the panel every time the field went missing.
+ */
+function dayFlagOrNull(value) {
+  if (value === 1) return true;
+  if (value === 0) return false;
+  return null;
+}
+
 /** The nine detail keys, all null. Placeholder days and detail-free payloads share this shape. */
 function emptyDetail() {
   return {
@@ -189,6 +235,39 @@ function hourlyFrom(hourly, index, time) {
     windDirection: numberOrNull(elementAt(hourly.wind_direction_10m, index)),
     humidity: numberOrNull(elementAt(hourly.relative_humidity_2m, index)),
     uvIndex: numberOrNull(elementAt(hourly.uv_index, index))
+  };
+}
+
+/**
+ * The eight FR-002 values for the present moment, plus its time and condition.
+ *
+ * Same per-field discipline as `detailFrom` and `hourlyFrom`: a value the
+ * provider omitted, sent as null, or sent as a non-number becomes null for that
+ * field alone, and a genuine 0 — dry, calm, freezing — is preserved as 0.
+ *
+ * Returns null for an unusable block rather than throwing. A payload with good
+ * `daily` and no usable `current` is a success with no panel, never a failed
+ * request (FR-010, FR-012, research R10) — the same rule `hoursByDate` follows.
+ *
+ * Note what this does *not* decide: whether the panel is worth showing. A
+ * reading whose temperature is null still produces an object here; omitting the
+ * panel is the render layer's call (data-model §7).
+ */
+function currentFrom(current) {
+  if (!current || typeof current !== 'object' || Array.isArray(current)) {
+    return null;
+  }
+
+  return {
+    time: datetimeOrNull(current.time),
+    condition: conditionFromCode(current.weather_code),
+    isDay: dayFlagOrNull(current.is_day),
+    temperature: numberOrNull(current.temperature_2m),
+    apparent: numberOrNull(current.apparent_temperature),
+    windSpeed: numberOrNull(current.wind_speed_10m),
+    windDirection: numberOrNull(current.wind_direction_10m),
+    precipitation: numberOrNull(current.precipitation),
+    humidity: numberOrNull(current.relative_humidity_2m)
   };
 }
 
@@ -325,8 +404,12 @@ export function normalizeForecast(rawJson, fetchedAtMs) {
     fetchedAt: fetchedAtMs,
     // The offset the provider labelled its hourly times with. Kept so "now" can
     // be computed in the same frame as the labels rather than in the visitor's
-    // timezone (data-model §3).
+    // timezone (data-model §3). 004 is its second consumer: without it the
+    // observation's age cannot be computed at all.
     utcOffsetSeconds: numberOrNull(rawJson.utc_offset_seconds),
+    // Optional throughout, exactly like `hourly`. Null renders the page as it
+    // stood before this feature (FR-010, FR-012).
+    current: currentFrom(rawJson.current),
     days
   };
 }

@@ -110,6 +110,12 @@ body {
 .s-muted {
   fill: var(--ink-dim);
 }
+/* The moon deliberately does not reuse --sun. They are different objects and a
+   crescent in sun-yellow reads as a broken sun rather than as night (004
+   VS-003). --snow is the palette's cool white, which is what a moon wants. */
+.s-moon {
+  fill: var(--snow);
+}
 
 /* --- Typography ---------------------------------------------------------- */
 
@@ -250,6 +256,73 @@ body {
 :focus-visible {
   outline: 2px solid var(--ink-accent);
   outline-offset: 2px;
+}
+
+/* --- Current conditions panel (004) --------------------------------------- */
+/* Same idiom as every other surface: hard edges, no radius, no gradient
+   (VS-002). Lit rather than plain panel background, because this is the one
+   thing on the page describing now rather than later. */
+
+.current {
+  background: var(--bg-panel);
+  border: 2px solid var(--edge-dark);
+  box-shadow: inset -2px -2px 0 rgba(16, 15, 28, 0.5), inset 2px 2px 0 rgba(65, 166, 246, 0.25);
+  /* The accent edge is half of how the panel reads as "observed now" rather
+     than as another forecast card; the other half is its text label, so the
+     distinction never rests on colour alone (VS-004). */
+  border-left: 4px solid var(--ink-accent);
+}
+
+.current__temp {
+  font-family: var(--pixel);
+  color: var(--ink-accent);
+  text-shadow: 3px 3px 0 var(--edge-dark);
+}
+
+.current__condition {
+  color: var(--ink);
+  text-transform: uppercase;
+}
+
+.current__list {
+  border-top: 2px solid var(--edge-dark);
+}
+
+.current__label {
+  color: var(--ink-dim);
+}
+
+.current__value {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.current__heading {
+  font-family: var(--pixel);
+  color: var(--ink);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.current__observed {
+  color: var(--ink-dim);
+}
+
+/* FR-014 / VS-004. The observed-versus-forecast distinction is carried by three
+   independent cues: this sentence, the accent edge on the panel, and the
+   panel's position above the forecast. Colour is the least of them. */
+.current__note {
+  color: var(--ink-accent);
+}
+
+/* FR-011 / VS-005. Three cues, none of which is colour on its own: the sentence
+   itself, the warning border, and the inverted block. A visitor who cannot
+   distinguish --warn still reads the words and sees the panel change shape. */
+.current__stale {
+  color: var(--edge-dark);
+  background: var(--warn);
+  border: 2px solid var(--edge-dark);
+  font-weight: 700;
 }
 
 /* --- Selected-day detail -------------------------------------------------- */

@@ -796,3 +796,204 @@ describe('normalizeForecast — utcOffsetSeconds echo (data-model §3)', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// 004 — current conditions
+// ---------------------------------------------------------------------------
+
+/** A well-formed payload carrying a `current` block, per contracts/open-meteo-current.md. */
+function currentPayload(overrides = {}) {
+  const payload = wellFormedPayload();
+  payload.utc_offset_seconds = 7200;
+  payload.current = {
+    time: '2026-07-31T10:00',
+    interval: 900,
+    weather_code: 0,
+    temperature_2m: 40.2,
+    apparent_temperature: 38.5,
+    relative_humidity_2m: 13,
+    precipitation: 0,
+    wind_speed_10m: 9.2,
+    wind_direction_10m: 159,
+    is_day: 1,
+    ...overrides
+  };
+  return payload;
+}
+
+describe('FORECAST_URL — current fields (004 FR-007)', () => {
+  test('requests all eight current fields on the same single request', () => {
+    const current = new URL(FORECAST_URL).searchParams.get('current').split(',');
+    for (const field of [
+      'weather_code',
+      'temperature_2m',
+      'apparent_temperature',
+      'relative_humidity_2m',
+      'precipitation',
+      'wind_speed_10m',
+      'wind_direction_10m',
+      'is_day'
+    ]) {
+      assert.ok(current.includes(field), `missing current field: ${field}`);
+    }
+    assert.equal(current.length, 8);
+  });
+
+  test('does not request precipitation_probability as a current value (FR-013)', () => {
+    // The endpoint *does* offer it here (research R4). It is excluded because a
+    // probability is a forecast quantity whatever block it ships in, and the
+    // panel is labelled as observed conditions. Asking for it would be the
+    // first step toward showing it.
+    const current = new URL(FORECAST_URL).searchParams.get('current').split(',');
+    assert.ok(!current.includes('precipitation_probability'));
+  });
+
+  test('still asks one host for everything (FR-008, DC-001)', () => {
+    const url = new URL(FORECAST_URL);
+    assert.equal(url.host, 'api.open-meteo.com');
+    // daily, hourly and current all on the one URL — the whole cost argument.
+    assert.ok(url.searchParams.get('daily'));
+    assert.ok(url.searchParams.get('hourly'));
+    assert.ok(url.searchParams.get('current'));
+  });
+});
+
+describe('normalizeForecast — current conditions (004 FR-002)', () => {
+  test('maps every field of a well-formed current block', () => {
+    const { current } = normalizeForecast(currentPayload(), FETCHED_AT);
+
+    assert.equal(current.time, '2026-07-31T10:00');
+    assert.equal(current.condition.category, 'clear');
+    assert.equal(current.condition.label, 'Clear sky');
+    assert.equal(current.isDay, true);
+    assert.equal(current.temperature, 40.2);
+    assert.equal(current.apparent, 38.5);
+    assert.equal(current.humidity, 13);
+    assert.equal(current.precipitation, 0);
+    assert.equal(current.windSpeed, 9.2);
+    assert.equal(current.windDirection, 159);
+  });
+
+  test('keeps the full datetime, unsliced (data-model §1)', () => {
+    // The age calculation needs the date part: 23:50 read at 00:05 is fifteen
+    // minutes old, not twenty-three hours and forty-five. Slicing here would
+    // make that bug invisible except around midnight.
+    const { current } = normalizeForecast(currentPayload({ time: '2026-07-31T23:50' }), FETCHED_AT);
+    assert.equal(current.time, '2026-07-31T23:50');
+    assert.ok(current.time.includes('T'), 'the date part must survive');
+  });
+
+  test('is null when the payload carries no current block at all', () => {
+    const payload = wellFormedPayload();
+    assert.equal(normalizeForecast(payload, FETCHED_AT).current, null);
+  });
+
+  test('is null for an unusable current block, without failing the request', () => {
+    for (const bad of [null, 'nonsense', [], 42, true]) {
+      const payload = wellFormedPayload();
+      payload.current = bad;
+      const set = normalizeForecast(payload, FETCHED_AT);
+      assert.equal(set.current, null, `expected null for ${JSON.stringify(bad)}`);
+      // FR-012: the seven days survive untouched. A missing panel costs the
+      // panel and nothing else.
+      assert.equal(set.days.length, FORECAST_DAYS);
+      assert.equal(set.days[0].isAvailable, true);
+    }
+  });
+
+  test('nulls one field at a time, never the whole reading (FR-009)', () => {
+    const cases = [
+      ['temperature_2m', 'temperature'],
+      ['apparent_temperature', 'apparent'],
+      ['relative_humidity_2m', 'humidity'],
+      ['precipitation', 'precipitation'],
+      ['wind_speed_10m', 'windSpeed'],
+      ['wind_direction_10m', 'windDirection']
+    ];
+
+    for (const [rawKey, mappedKey] of cases) {
+      for (const bad of [null, undefined, 'warm', NaN, Infinity, {}]) {
+        const { current } = normalizeForecast(
+          currentPayload({ [rawKey]: bad }),
+          FETCHED_AT
+        );
+        assert.equal(current[mappedKey], null, `${rawKey}=${String(bad)}`);
+        // Every other field is untouched.
+        assert.equal(current.condition.category, 'clear');
+      }
+    }
+  });
+
+  test('preserves a genuine zero across every numeric field (FR-009)', () => {
+    // The bug this guards is invisible in ordinary weather: calm, dry and
+    // freezing are things we know, not things we failed to fetch.
+    const { current } = normalizeForecast(
+      currentPayload({
+        temperature_2m: 0,
+        apparent_temperature: 0,
+        relative_humidity_2m: 0,
+        precipitation: 0,
+        wind_speed_10m: 0,
+        wind_direction_10m: 0
+      }),
+      FETCHED_AT
+    );
+
+    for (const key of [
+      'temperature',
+      'apparent',
+      'humidity',
+      'precipitation',
+      'windSpeed',
+      'windDirection'
+    ]) {
+      assert.equal(current[key], 0, `${key} must survive as 0, not null`);
+    }
+  });
+
+  test('maps is_day as a tri-state (FR-015)', () => {
+    assert.equal(normalizeForecast(currentPayload({ is_day: 1 }), FETCHED_AT).current.isDay, true);
+    assert.equal(normalizeForecast(currentPayload({ is_day: 0 }), FETCHED_AT).current.isDay, false);
+
+    // Absent or unusable must be null, never false: "the source did not say"
+    // and "it is night" choose different sprites.
+    for (const bad of [undefined, null, '1', true, 2, NaN]) {
+      assert.equal(
+        normalizeForecast(currentPayload({ is_day: bad }), FETCHED_AT).current.isDay,
+        null,
+        `is_day=${String(bad)} must be null, not false`
+      );
+    }
+  });
+
+  test('nulls an unusable time without discarding the reading', () => {
+    for (const bad of [undefined, null, 'not-a-time', '2026-07-31', '2026-07-31T99:99', 5]) {
+      const { current } = normalizeForecast(currentPayload({ time: bad }), FETCHED_AT);
+      assert.equal(current.time, null, `time=${String(bad)}`);
+      // The values are still good; only the age becomes unknown.
+      assert.equal(current.temperature, 40.2);
+    }
+  });
+
+  test('falls back to the unknown condition for a bad weather code', () => {
+    const { current } = normalizeForecast(currentPayload({ weather_code: 'sunny' }), FETCHED_AT);
+    assert.equal(current.condition.category, 'unknown');
+    assert.equal(current.condition.spriteId, 'weather-unknown');
+  });
+
+  test('a temperature-free reading still normalises; omission is the render layer call', () => {
+    // FR-010 omits the panel when the headline is missing, but that decision
+    // belongs to the renderer. The normaliser stays dumb and reports what came.
+    const { current } = normalizeForecast(currentPayload({ temperature_2m: null }), FETCHED_AT);
+    assert.notEqual(current, null);
+    assert.equal(current.temperature, null);
+    assert.equal(current.humidity, 13);
+  });
+
+  test('does not disturb the seven days or the hourly data', () => {
+    const set = normalizeForecast(currentPayload(), FETCHED_AT);
+    assert.equal(set.days.length, FORECAST_DAYS);
+    assert.equal(set.days[0].tempMax, 39.3);
+    assert.equal(set.utcOffsetSeconds, 7200);
+  });
+});

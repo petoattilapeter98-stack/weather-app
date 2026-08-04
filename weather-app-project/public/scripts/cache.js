@@ -15,6 +15,7 @@
 //   v1 -> v2  days gained `detail`   (002, research R6)
 //   v2 -> v3  days gained `hours`    (003, data-model §5)
 //   v3 -> v4  forecast model pinned  (research R9)
+//   v4 -> v5  set gained `current`   (004, data-model §5)
 // Serving a stale-shaped entry would show an empty strip for up to the full
 // TTL — data that exists upstream but was cached before the feature shipped.
 //
@@ -22,8 +23,12 @@
 // *values* were wrong. Without it, anyone holding a warm cache keeps seeing the
 // biased temperatures for up to 30 minutes after the fix deploys. Discarding
 // those entries costs one refetch and is the whole point of the fix landing.
-export const CACHE_KEY = 'tata-weather-forecast-v4';
-export const SCHEMA_VERSION = 4;
+export const CACHE_KEY = 'tata-weather-forecast-v5';
+export const SCHEMA_VERSION = 5;
+// Unchanged by 004. The "right now" panel discloses its age rather than being
+// refetched more often: shortening this is the only alternative that genuinely
+// makes the reading fresher, and it multiplies the one recurring cost this
+// architecture cannot eliminate (Constitution IV, 004 spec Clarifications).
 export const TTL_MS = 30 * 60 * 1000;
 
 const FORECAST_DAYS = 7;
