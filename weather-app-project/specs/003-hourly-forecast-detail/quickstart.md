@@ -160,7 +160,7 @@ Enable the OS "reduce motion" setting, reload, and select a different day.
 ## V10 — Zero is a value, not a gap
 
 Find an hour with no rain — or force it by editing a cached payload in DevTools
-(`localStorage` → `tata-weather-forecast-v3`) to set an hour's `precipitation` and
+(`localStorage` → `tata-weather-forecast-v4`) to set an hour's `precipitation` and
 `precipitation_probability` to `0`, and its `wind_speed_10m` to `0`.
 
 **Expect**: `0 mm`, `0%`, `0 km/h` — **not** `–`. Then set the same fields to `null`.
@@ -199,7 +199,7 @@ Open DevTools → Network, filter to `open-meteo`, then hard-reload.
 Then reload within 30 minutes.
 
 **Expect**: **zero** requests — served from cache. Confirm the key is
-`tata-weather-forecast-v3`; a lingering `-v2` key must be ignored, not served.
+`tata-weather-forecast-v4`; a lingering `-v3` or `-v2` key must be ignored, not served.
 
 *(FR-014, SC-003, data-model §5)*
 

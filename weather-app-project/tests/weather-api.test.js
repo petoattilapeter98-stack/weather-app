@@ -38,6 +38,7 @@ describe('FORECAST_URL', () => {
     assert.equal(url.searchParams.get('longitude'), '18.31838');
     assert.equal(url.searchParams.get('timezone'), 'Europe/Budapest');
     assert.equal(url.searchParams.get('forecast_days'), '7');
+    assert.equal(url.searchParams.get('models'), 'gfs_seamless');
     assert.equal(
       url.searchParams.get('daily'),
       'weather_code,temperature_2m_max,temperature_2m_min,' +
@@ -560,6 +561,52 @@ describe('FORECAST_URL — hourly parameter (contract: open-meteo-hourly-fields.
     const url = new URL(FORECAST_URL);
     assert.equal(url.searchParams.get('daily').split(',').length, 12);
     assert.equal(url.searchParams.get('forecast_days'), '7');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Model selection — contract: 001 open-meteo-forecast.md, research R9.
+//
+// These guard a decision that is invisible in the response shape: every model
+// returns the same fields, so a wrong `models=` value produces a payload that
+// normalizes perfectly and is simply *incorrect*. Nothing else in this suite
+// would catch that.
+// ---------------------------------------------------------------------------
+
+describe('FORECAST_URL — model selection (research R9)', () => {
+  test('pins a model explicitly rather than taking the provider default', () => {
+    // Omitting `models=` selects Open-Meteo's `best_match`, measured at +2.9 °C
+    // overnight bias here — the least accurate of the five models tested, and
+    // the defect this parameter exists to fix.
+    const models = new URL(FORECAST_URL).searchParams.get('models');
+
+    assert.ok(models, '`models=` must be present — its absence selects best_match');
+    assert.notEqual(models, 'best_match');
+  });
+
+  test('does not use a model that returns uv_index as null', () => {
+    // `icon_seamless` and `ecmwf_ifs025` score *better* on temperature, which
+    // makes them a standing temptation. Both return `uv_index` null for all 168
+    // hours, because UV is not model-derived — the provider sources it
+    // separately and attaches it to some models only. Switching to either would
+    // empty the UV row in both detail panels (002 FR-007, 003 FR-007) while
+    // every other test here still passed.
+    const models = new URL(FORECAST_URL).searchParams.get('models').split(',');
+
+    for (const withoutUv of ['icon_seamless', 'ecmwf_ifs025', 'meteofrance_seamless', 'ukmo_seamless']) {
+      assert.ok(
+        !models.includes(withoutUv),
+        `${withoutUv} returns uv_index as null for every hour — see research R9`
+      );
+    }
+  });
+
+  test('requests uv_index, so the model choice above is load-bearing', () => {
+    // Ties the two together: if a future change drops uv_index from the request,
+    // the constraint above stops meaning anything and should be revisited.
+    const url = new URL(FORECAST_URL);
+    assert.ok(url.searchParams.get('hourly').split(',').includes('uv_index'));
+    assert.ok(url.searchParams.get('daily').split(',').includes('uv_index_max'));
   });
 });
 

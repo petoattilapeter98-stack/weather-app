@@ -20,12 +20,18 @@ production.
 |---|---|---|
 | `hourly` | *absent* | `weather_code,temperature_2m,apparent_temperature,precipitation_probability,precipitation,wind_speed_10m,wind_direction_10m,relative_humidity_2m,uv_index` |
 
-`latitude`, `longitude`, `daily`, `timezone`, and `forecast_days` are unchanged.
+`latitude`, `longitude`, `daily`, `timezone`, `forecast_days`, and `models` are unchanged.
+
+> **Amended 2026-08-04**: the 001 contract gained a required `models=gfs_seamless` parameter
+> ([research.md](../../001-tata-weather-forecast/research.md) §R9). It is reflected in the URL
+> below. The hourly `uv_index` field is the one at stake — `icon_seamless` and `ecmwf_ifs025`
+> return it null for all 168 hours, which is why the more accurate models were rejected. Any
+> future model change must keep it populated or FR-007's "UV index" row silently empties.
 
 Fully formed:
 
 ```text
-https://api.open-meteo.com/v1/forecast?latitude=47.65289&longitude=18.31838&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,wind_direction_10m_dominant,uv_index_max,sunrise,sunset&hourly=weather_code,temperature_2m,apparent_temperature,precipitation_probability,precipitation,wind_speed_10m,wind_direction_10m,relative_humidity_2m,uv_index&timezone=Europe%2FBudapest&forecast_days=7
+https://api.open-meteo.com/v1/forecast?latitude=47.65289&longitude=18.31838&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,wind_direction_10m_dominant,uv_index_max,sunrise,sunset&hourly=weather_code,temperature_2m,apparent_temperature,precipitation_probability,precipitation,wind_speed_10m,wind_direction_10m,relative_humidity_2m,uv_index&timezone=Europe%2FBudapest&forecast_days=7&models=gfs_seamless
 ```
 
 ## Response — added `hourly` object

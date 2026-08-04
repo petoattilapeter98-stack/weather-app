@@ -33,7 +33,19 @@ export const FORECAST_URL =
   ',wind_speed_10m,wind_direction_10m' +
   ',relative_humidity_2m,uv_index' +
   '&timezone=Europe%2FBudapest' +
-  '&forecast_days=7';
+  '&forecast_days=7' +
+  // Pinned deliberately. Without `models=`, Open-Meteo serves its `best_match`
+  // auto-selection, which at this location runs +2.9 °C warm overnight — it
+  // reported 30 °C at 04:00 against an observed 22 °C, and sat above every one
+  // of its own candidate models (research R9).
+  //
+  // Not `icon_seamless` or `ecmwf_ifs025`, which score better on temperature:
+  // both return `uv_index` as null for every hour, because UV is not
+  // model-derived and the provider only attaches it to some models. Pinning
+  // either would silently empty the UV row in both detail panels (002 FR-007,
+  // 003 FR-007). `gfs_seamless` is the most accurate model that still returns
+  // every field this URL asks for.
+  '&models=gfs_seamless';
 
 export const FORECAST_DAYS = 7;
 export const REQUEST_TIMEOUT_MS = 10_000;

@@ -181,6 +181,59 @@ nothing, consistent with having no build step.
 
 ---
 
+## R9: Forecast model selection
+
+**Added 2026-08-04**, amending R1. R1 chose the *provider*; it did not choose a **model**, which
+left the request on Open-Meteo's `best_match` default. That default turned out to be the worst
+available option for this location, so the model is now pinned explicitly.
+
+**Decision**: pass `models=gfs_seamless`.
+
+**Rationale**: `best_match` carries a large warm bias overnight at Tata. Measured 2026-08-04
+against 36 hourly METAR observations from Budapest Ferihegy (LHBP, 47.437/19.256) — the nearest
+station reporting real observations — with each model queried at the station's own coordinates so
+the comparison is like-for-like:
+
+| model | overnight bias | overnight abs err | all-hours abs err | `uv_index` |
+|-------|---------------|-------------------|-------------------|------------|
+| `best_match` (the old default) | **+2.9 °C** | **3.0 °C** | 2.3 °C | available |
+| `icon_seamless` | +0.6 °C | 1.3 °C | 1.1 °C | **all null** |
+| `ecmwf_ifs025` | +1.6 °C | 1.7 °C | 1.2 °C | **all null** |
+| `gfs_seamless` | +1.6 °C | 2.1 °C | 1.7 °C | available |
+| `metno_seamless` | +2.2 °C | 2.2 °C | 1.5 °C | available |
+
+`best_match` is the least accurate of the five and its error concentrates overnight, which is
+where it was first noticed: on 2026-08-04 it reported 30–31 °C for 00:00–04:00 at Tata while all
+seven models Open-Meteo exposes for this location gave 23–30 °C, a value **above every one of its
+own candidate models**. At 06:00 it gave 25.2 °C against an observed 19 °C.
+
+**Why not the most accurate model.** `icon_seamless` scores best but returns `uv_index` as null
+for every hour, because UV is not model-derived — Open-Meteo sources it separately (CAMS) and only
+attaches it to some model responses. Pinning ICON or ECMWF would silently blank the "UV index" row
+in both the daily (002 FR-007) and hourly (003 FR-007) detail panels, permanently rendering `–`.
+The graceful-degradation rules mean nothing would break; the value would just quietly stop
+existing. Trading a documented requirement for 0.8 °C is the wrong trade.
+
+`gfs_seamless` is therefore the best model that still returns **every field the app requests**. It
+cuts overnight absolute error by a third versus `best_match` (3.0 → 2.1 °C) and removes the
+implausible overnight plateau entirely.
+
+**Confidence and limits**: the sample is 36 hours at one station over two nights. That is enough
+to separate `best_match` from the rest — it was the warmest at every single overnight hour — but
+**not** enough to rank `gfs_seamless` against `ecmwf_ifs025` or `metno_seamless`, which are within
+noise of each other. Do not re-litigate that ordering on this evidence; gather more if it matters.
+
+**Alternatives considered**:
+
+| Option | Why rejected |
+|--------|--------------|
+| Keep `best_match` | Measurably the least accurate option available, and the reason this feature was reported as buggy. |
+| `icon_seamless` / `ecmwf_ifs025` | Most accurate, but return `uv_index` as all-null — a silent regression against 002 FR-007 and 003 FR-007. |
+| `models=icon_seamless,gfs_seamless` (read weather from ICON, UV from GFS) | Best accuracy *and* full field coverage in a single request, but Open-Meteo suffixes every array per model (`temperature_2m_icon_seamless`), so the normalizer and all three contracts would need reworking. Real complexity against Principle V for 0.8 °C. Kept in reserve if accuracy ever matters more than simplicity. |
+| A second request just for `uv_index` | Doubles the request count against Constitution IV and FR-014, to recover one row. |
+
+---
+
 ## Open items deliberately deferred
 
 - **Hungarian translation** — out of scope for this feature per the spec; the copy is structured

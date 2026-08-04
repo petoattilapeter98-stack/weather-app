@@ -1,6 +1,7 @@
 # External Contract: Open-Meteo Forecast API
 
-**Date**: 2026-07-31 | **Status**: Verified live against the production endpoint on 2026-07-31
+**Date**: 2026-07-31 | **Status**: Verified live against the production endpoint on 2026-07-31;
+`models` parameter added and re-verified 2026-08-04 (see [research.md](../research.md) §R9)
 
 This is the one external dependency of the feature. It is consumed directly from the visitor's
 browser — there is no proxy and no server component.
@@ -18,12 +19,17 @@ GET https://api.open-meteo.com/v1/forecast
 | `daily` | `weather_code,temperature_2m_max,temperature_2m_min` | Exactly the three fields FR-003 needs — nothing more |
 | `timezone` | `Europe/Budapest` | Day buckets align to Tata local time regardless of visitor timezone |
 | `forecast_days` | `7` | FR-001 |
+| `models` | `gfs_seamless` | **Required.** Omitting it selects Open-Meteo's `best_match` default, which carries a +2.9 °C overnight warm bias at this location — see [research.md](../research.md) §R9 |
 
 Fully formed:
 
 ```text
-https://api.open-meteo.com/v1/forecast?latitude=47.65289&longitude=18.31838&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=Europe%2FBudapest&forecast_days=7
+https://api.open-meteo.com/v1/forecast?latitude=47.65289&longitude=18.31838&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=Europe%2FBudapest&forecast_days=7&models=gfs_seamless
 ```
+
+**Do not remove `models`, and do not switch it to `icon_seamless` or `ecmwf_ifs025` without
+reading §R9 first.** Those two models score better on temperature but return `uv_index` as null
+for every hour, which silently empties a spec'd row in the detail panels.
 
 **Authentication**: none. No API key, no header, no token.
 
