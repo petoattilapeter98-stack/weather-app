@@ -344,9 +344,26 @@ describe('cache schema version (002)', () => {
 // ---------------------------------------------------------------------------
 
 describe('cache schema version (003)', () => {
-  test('is version 3 under a v3 key', () => {
-    assert.equal(SCHEMA_VERSION, 3);
-    assert.equal(CACHE_KEY, 'tata-weather-forecast-v3');
+  test('is version 4 under a v4 key', () => {
+    assert.equal(SCHEMA_VERSION, 4);
+    assert.equal(CACHE_KEY, 'tata-weather-forecast-v4');
+  });
+
+  test('a v3 entry under the old key is invisible to the reader', () => {
+    // The v3 -> v4 bump is the one that is *not* a shape change: a v3 entry has
+    // the right shape but holds `best_match` temperatures, which run warm
+    // overnight (research R9). Discarding it is the point — otherwise the fix
+    // does not reach anyone holding a warm cache until the TTL expires.
+    globalThis.localStorage = makeStorage({
+      'tata-weather-forecast-v3': JSON.stringify({
+        schemaVersion: 3,
+        expiresAt: NOW + TTL_MS,
+        forecastSet: makeForecastSet()
+      })
+    });
+
+    assert.equal(readCache(NOW), null, 'fresh v3 entry must not be served');
+    assert.equal(readStaleCache(), null, 'stale v3 entry must not be served either');
   });
 
   test('a v2 entry under the old key is invisible to the reader', () => {
@@ -367,7 +384,7 @@ describe('cache schema version (003)', () => {
     assert.equal(readStaleCache(), null, 'stale v2 entry must not be served either');
   });
 
-  test('a v2 entry sitting under the v3 key is rejected by version, not by shape', () => {
+  test('a v2 entry sitting under the current key is rejected by version, not by shape', () => {
     globalThis.localStorage = makeStorage({
       [CACHE_KEY]: JSON.stringify({
         schemaVersion: 2,

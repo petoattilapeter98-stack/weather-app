@@ -61,8 +61,8 @@ fail the request, exactly as today.
 ## `cache.js` — two constants
 
 ```js
-export const CACHE_KEY = 'tata-weather-forecast-v3'
-export const SCHEMA_VERSION = 3
+export const CACHE_KEY = 'tata-weather-forecast-v4'  // was -v3; bumped by research R9
+export const SCHEMA_VERSION = 4
 ```
 
 **Must not** gain migration code. Discard-and-refetch is the mechanism (data-model §5).

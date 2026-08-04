@@ -15,12 +15,18 @@ stays at **one** (FR-010, Constitution IV).
 |---|---|---|
 | `daily` | `weather_code,temperature_2m_max,temperature_2m_min` | the 3 above **plus** `apparent_temperature_max`, `apparent_temperature_min`, `precipitation_probability_max`, `precipitation_sum`, `wind_speed_10m_max`, `wind_direction_10m_dominant`, `uv_index_max`, `sunrise`, `sunset` |
 
-All other parameters (`latitude`, `longitude`, `timezone`, `forecast_days`) are unchanged.
+All other parameters (`latitude`, `longitude`, `timezone`, `forecast_days`, `models`) are unchanged.
+
+> **Amended 2026-08-04**: the 001 contract gained a required `models=gfs_seamless` parameter
+> ([research.md](../../001-tata-weather-forecast/research.md) §R9). It is reflected in the URL
+> below. `uv_index_max` is the field at stake — the more accurate models return it as null, which
+> is why `gfs_seamless` was chosen over them. Any future model change must keep it populated or
+> FR-007's "UV index" row silently empties.
 
 Fully formed:
 
 ```text
-https://api.open-meteo.com/v1/forecast?latitude=47.65289&longitude=18.31838&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,wind_direction_10m_dominant,uv_index_max,sunrise,sunset&timezone=Europe%2FBudapest&forecast_days=7
+https://api.open-meteo.com/v1/forecast?latitude=47.65289&longitude=18.31838&daily=weather_code,temperature_2m_max,temperature_2m_min,apparent_temperature_max,apparent_temperature_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,wind_direction_10m_dominant,uv_index_max,sunrise,sunset&timezone=Europe%2FBudapest&forecast_days=7&models=gfs_seamless
 ```
 
 ## Response — added fields
