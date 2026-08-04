@@ -22,6 +22,7 @@ import {
   clockLabel,
   NO_VALUE
 } from './format.js';
+import { spriteForCurrent, isObservationStale } from './current.js';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -39,6 +40,9 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /** The skip link's destination, and the hour panel's id (FR-018a). */
 const HOUR_PANEL_ID = 'hour-detail';
+
+/** Names the current-conditions panel to assistive technology (004 FR-016). */
+const CURRENT_HEADING_ID = 'current-heading';
 
 /**
  * A weather sprite, referencing an inline <symbol> from index.html.
@@ -194,8 +198,8 @@ function dayHeading(day) {
  * destroy the day control the visitor just activated and drop keyboard focus
  * to the body (research R2).
  *
- * @returns {{detailEl: HTMLElement, hoursEl: HTMLElement, hourDetailEl: HTMLElement}}
- *   the three regions the other renderers write into
+ * @returns {{currentEl: HTMLElement, detailEl: HTMLElement, hoursEl: HTMLElement,
+ *   hourDetailEl: HTMLElement}} the four regions the other renderers write into
  */
 export function renderForecast(rootEl, forecastSet, { isStale = false } = {}) {
   rootEl.replaceChildren();
@@ -211,16 +215,23 @@ export function renderForecast(rootEl, forecastSet, { isStale = false } = {}) {
     );
   }
 
+  // The current-conditions panel sits above the bar (004 FR-001) but below the
+  // saved-copy notice, which is a statement about the whole page rather than
+  // about the panel. The masthead lives outside this root, so "between the
+  // masthead and the bar" resolves to here (004 data-model §7).
+  const current = el('section', 'current');
+  rootEl.append(current);
+
   const list = el('ul', 'forecast');
   for (const day of forecastSet.days) {
     list.append(renderDay(day));
   }
   rootEl.append(list);
 
-  // DOM order is fixed: notice -> bar -> daily detail -> skip link -> hourly
-  // strip -> hour panel -> freshness. The daily detail sits directly after the
-  // bar (002 FR-002), the strip directly after it (003 FR-001), and the
-  // freshness stamp stays the last thing on the page.
+  // DOM order is fixed: notice -> current panel -> bar -> daily detail -> skip
+  // link -> hourly strip -> hour panel -> freshness. The daily detail sits
+  // directly after the bar (002 FR-002), the strip directly after it
+  // (003 FR-001), and the freshness stamp stays the last thing on the page.
   const detail = el('section', 'detail');
   detail.dataset.detailRegion = '';
   rootEl.append(detail);
@@ -247,7 +258,141 @@ export function renderForecast(rootEl, forecastSet, { isStale = false } = {}) {
     el('p', 'freshness', lastUpdatedLabel(forecastSet.fetchedAt, Date.now()))
   );
 
-  return { detailEl: detail, hoursEl: hours, hourDetailEl: hourDetail };
+  return {
+    currentEl: current,
+    detailEl: detail,
+    hoursEl: hours,
+    hourDetailEl: hourDetail
+  };
+}
+
+/**
+ * The five supporting values of the panel, in the order FR-002 fixes them.
+ *
+ * A closed list, like DETAIL_ROWS and HOUR_ROWS above: FR-002 names exactly
+ * eight values — these five plus the hero temperature, the sprite and the
+ * condition — so adding a sixth row here is a spec change, not an
+ * implementation detail.
+ *
+ * Every formatter already existed. The panel shows the same quantities in the
+ * same units the rest of the page does, so `format.js` needed no change at all
+ * (004 research R7), and the 0-versus-null discipline comes along with them.
+ *
+ * Note what is absent: chance of rain. A probability is a forecast quantity,
+ * and this panel is labelled as observed conditions (FR-013, research R4).
+ */
+const CURRENT_ROWS = [
+  ['Feels like', (c) => temperatureLabel(c.apparent)],
+  ['Wind', (c) => windSpeedLabel(c.windSpeed)],
+  ['Wind from', (c) => windDirectionLabel(c.windDirection)],
+  ['Precipitation', (c) => precipitationLabel(c.precipitation)],
+  ['Humidity', (c) => percentLabel(c.humidity)]
+];
+
+/**
+ * Replace the panel with the current observed conditions, or clear it.
+ *
+ * The panel is omitted entirely — leaving the page exactly as it stood before
+ * this feature — when there is no reading at all, or when the reading has no
+ * temperature (FR-010). The temperature is the dividing line because FR-003
+ * makes it the headline: a hero-sized "–" is worse than no panel, while a
+ * reading with a known temperature and an unavailable humidity still answers
+ * the visitor's question. Everything below the headline degrades per-value to
+ * NO_VALUE instead (FR-009, research R10).
+ *
+ * Every value here is an observation or a dash. Nothing is ever filled in from
+ * the forecast — which is why this function is handed a CurrentConditions and
+ * no days at all (FR-013).
+ *
+ * @param {HTMLElement} currentEl the region returned by `renderForecast`
+ * @param {object|null} current a CurrentConditions, or null
+ * @param {number|null} [ageMs] from `observationAgeMs`, for the FR-011 notice
+ */
+export function renderCurrent(currentEl, current, ageMs = null) {
+  currentEl.replaceChildren();
+  delete currentEl.dataset.observedAt;
+
+  if (!current || current.temperature === null) return;
+
+  // Names the region for assistive technology, distinctly from the forecast
+  // that follows it (FR-016). A real heading rather than an aria-label: it is
+  // useful to everyone, and it puts the panel in the document outline where a
+  // screen-reader user can find it by heading navigation.
+  const heading = el('h2', 'current__heading', 'Right now in Tata');
+  heading.id = CURRENT_HEADING_ID;
+  currentEl.setAttribute('aria-labelledby', CURRENT_HEADING_ID);
+  currentEl.append(heading);
+
+  const art = el('div', 'current__art');
+  // The night rule lives in current.js: the shared condition mapping must keep
+  // its daytime sprites for the bar, the daily detail and the hourly strip.
+  art.append(sprite(spriteForCurrent(current.condition, current.isDay)));
+  currentEl.append(art);
+
+  const temp = el('p', 'current__temp');
+  temp.append(
+    srOnly('Temperature now '),
+    document.createTextNode(temperatureLabel(current.temperature))
+  );
+  currentEl.append(temp);
+
+  currentEl.append(
+    el('p', 'current__condition', current.condition?.label ?? NO_VALUE)
+  );
+
+  const list = el('dl', 'current__list');
+  for (const [label, format] of CURRENT_ROWS) {
+    const row = el('div', 'current__row');
+    row.append(
+      el('dt', 'current__label', label),
+      el('dd', 'current__value', format(current))
+    );
+    list.append(row);
+  }
+  currentEl.append(list);
+
+  // FR-005/FR-006: the moment the reading describes, taken from the reading
+  // itself. Never Date.now() — a saved copy must keep naming when it was
+  // actually observed, which is the entire point of stamping it at all.
+  // `clockLabel` slices the ISO form rather than parsing it, so the provider's
+  // wall-clock time is not re-interpreted in the visitor's zone.
+  const observedAt = clockLabel(current.time);
+  if (observedAt !== NO_VALUE) {
+    currentEl.dataset.observedAt = current.time;
+  }
+  currentEl.append(
+    el(
+      'p',
+      'current__observed',
+      observedAt === NO_VALUE
+        ? 'Observation time unknown'
+        : `Observed at ${observedAt}, Tata local time`
+    )
+  );
+
+  // FR-014. These values are measurements; everything below the panel is a
+  // prediction. Without saying so, the panel's temperature sitting a degree
+  // away from the hourly strip's tile for the same hour reads as a bug rather
+  // than as two different claims about the world. Said in words, not only in
+  // the accent edge, so the distinction never rests on colour (VS-004).
+  currentEl.append(
+    el(
+      'p',
+      'current__note',
+      'Measured now — the 7 days below are forecast.'
+    )
+  );
+
+  // FR-011: a separate statement, not a subtler timestamp. VS-005 forbids
+  // leaning on the visitor to notice an older number and work out what it
+  // means. Fixed text rather than a duration — FR-011 asks whether the reading
+  // is current, not by how much it missed, and a second relative-time string
+  // would compete with the footer's "Updated N minutes ago" stamp.
+  if (isObservationStale(ageMs)) {
+    currentEl.append(
+      el('p', 'current__stale', 'This reading is no longer current.')
+    );
+  }
 }
 
 /**

@@ -177,6 +177,144 @@ body {
   margin-top: 0.75rem;
 }
 
+/* --- Current conditions panel (004) -------------------------------------- */
+
+/* One hero statement, not another table of rows competing with the daily
+   detail below it (VS-001). The sprite and temperature sit side by side, the
+   condition under them, and the five supporting values wrap beneath. */
+.current {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  column-gap: 1rem;
+  row-gap: 0.5rem;
+  padding: 1rem 1.15rem 1.15rem;
+  margin-bottom: 1.5rem;
+}
+
+/* Empty when there is no reading worth showing (FR-010). Collapse it entirely
+   so the page looks exactly as it did before this feature. */
+.current:empty {
+  display: none;
+}
+
+.current__heading {
+  grid-column: 1 / -1;
+  font-size: clamp(0.62rem, 3vw, 0.8rem);
+  line-height: 1.6;
+  margin-bottom: 0.35rem;
+}
+
+.current__art {
+  grid-column: 1;
+  display: flex;
+  align-items: center;
+}
+
+/* The panel's sprite is the largest on the page — this is the one place a
+   daytime sun at 22:00 would be unmistakable, which is why the night variants
+   exist (FR-015). */
+.current__art .sprite {
+  width: clamp(3.25rem, 15vw, 4.5rem);
+  height: clamp(3.25rem, 15vw, 4.5rem);
+}
+
+/* FR-003: the most prominent number on the page. The forecast bar's
+   temperatures sit at 1.05rem, so the floor here is deliberately well above
+   them even at 320px. VS-006: must survive "-19°" uncropped, hence the fluid
+   middle term rather than a fixed size. */
+.current__temp {
+  grid-column: 2;
+  font-size: clamp(2.25rem, 13vw, 3.5rem);
+  line-height: 1.05;
+  white-space: nowrap;
+}
+
+.current__condition {
+  grid-column: 2;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+}
+
+/* The five supporting values span the full width below the hero, so they read
+   as subordinate to it rather than beside it. */
+.current__list {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+  gap: 0.4rem 1rem;
+  margin-top: 0.65rem;
+  padding-top: 0.75rem;
+}
+
+.current__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.current__label {
+  font-size: 0.65rem;
+}
+
+.current__value {
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+/* The observation stamp and the staleness line both span the full width below
+   the values, so they read as statements about the whole panel. */
+.current__observed,
+.current__note,
+.current__stale {
+  grid-column: 1 / -1;
+  font-size: 0.65rem;
+  line-height: 1.6;
+}
+
+.current__observed {
+  margin-top: 0.5rem;
+}
+
+.current__note {
+  margin-top: 0.15rem;
+}
+
+.current__stale {
+  margin-top: 0.35rem;
+  padding: 0.4rem 0.55rem;
+}
+
+/* Very narrow screens (FR-018, VS-006). At 320px the hero, the sprite and a
+   two-column value grid cannot all hold their width, so the sprite and the
+   temperature stack and the values drop to a single column. The alternative —
+   letting the grid stay two-wide — is what pushes "-19°" off the edge. */
+@media (max-width: 22rem) {
+  .current {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: center;
+    padding: 0.85rem 0.75rem 1rem;
+  }
+
+  .current__temp,
+  .current__condition {
+    grid-column: 1;
+  }
+
+  .current__list {
+    grid-template-columns: 1fr;
+  }
+
+  .current__row {
+    /* Left-aligned labels with right-aligned values stay readable in a single
+       column; centring them would leave the numbers wandering. */
+    text-align: left;
+    width: 100%;
+  }
+}
+
 /* --- Notices and colophon ------------------------------------------------ */
 
 .notice {

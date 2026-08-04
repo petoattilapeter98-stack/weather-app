@@ -10,18 +10,21 @@
  *                              hit  -> show (stale)
  *                              miss -> renderError
  *
- * `show` renders the bar once and then the detail for the resolved day. Every
- * selection decision goes through `resolveSelectedDate` rather than being
- * reasoned about here, and a single delegated listener serves all seven days.
+ * `show` renders the current-conditions panel and the bar once, then the detail
+ * for the resolved day. Every selection decision goes through
+ * `resolveSelectedDate` rather than being reasoned about here, and a single
+ * delegated listener serves all seven days.
  */
 
 import { readCache, readStaleCache, writeCache } from './cache.js';
 import { fetchForecast } from './weather-api.js';
 import { resolveSelectedDate } from './selection.js';
 import { hoursForDay, currentHourLabel, resolveChosenHour } from './hours.js';
+import { observationAgeMs } from './current.js';
 import {
   renderLoading,
   renderForecast,
+  renderCurrent,
   renderDetail,
   renderHours,
   renderHourDetail,
@@ -44,6 +47,7 @@ async function start() {
   /** The current hour in the *provider's* frame, not the visitor's. */
   let nowLabel = null;
   /** The regions the renderers write into, handed back by `renderForecast`. */
+  let currentEl = null;
   let detailEl = null;
   let hoursEl = null;
   let hourDetailEl = null;
@@ -109,7 +113,21 @@ async function start() {
   function show(forecastSet, options) {
     currentDays = forecastSet.days;
     nowLabel = currentHourLabel(Date.now(), forecastSet.utcOffsetSeconds);
-    ({ detailEl, hoursEl, hourDetailEl } = renderForecast(root, forecastSet, options));
+    ({ currentEl, detailEl, hoursEl, hourDetailEl } = renderForecast(
+      root,
+      forecastSet,
+      options
+    ));
+    // Rendered here and nowhere else: the panel describes the present moment,
+    // not the selected day or hour, so no click path touches it and no timer
+    // refreshes it (004 FR-021). The age is computed in the *provider's* frame,
+    // which is why it goes through current.js rather than being worked out
+    // here — this file holds no logic of its own.
+    renderCurrent(
+      currentEl,
+      forecastSet.current,
+      observationAgeMs(forecastSet.current?.time, forecastSet.utcOffsetSeconds)
+    );
     // FR-004 on first load; FR-015 on a refresh — one call covers both, and
     // the day-rollover fallback comes free.
     selectedDate = resolveSelectedDate(currentDays, selectedDate);
