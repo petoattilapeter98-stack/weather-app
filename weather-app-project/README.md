@@ -2,7 +2,10 @@
 
 A seven-day weather forecast for **Tata, Hungary**, drawn in retro pixel art.
 The page opens on what it is doing outside right now — temperature, condition,
-feels-like, wind and humidity, stamped with the time that reading was taken.
+feels-like, wind and humidity, stamped with the time that reading was taken, and
+a line telling you how that temperature compares with the same hour yesterday,
+because "3° colder than at this time yesterday" is a frame of reference you
+already have and "14°" is not.
 Below that, pick any day to see its detail — feels-like temperatures, rain,
 wind, UV, and sunrise/sunset — in a table below the forecast bar. Below that,
 an hour-by-hour strip shows how the day unfolds; pick an hour for its full nine
@@ -105,6 +108,8 @@ model, the API and module contracts, and a quickstart of validation scenarios.
   hour-by-hour strip and chosen-hour panel
 - [`004-current-conditions-panel/`](specs/004-current-conditions-panel/) — the
   "right now" panel and its freshness disclosure
+- [`005-yesterday-comparison/`](specs/005-yesterday-comparison/) — the
+  "compared to yesterday" line, and the seven-day window it must not move
 
 Project principles are in
 [`.specify/memory/constitution.md`](.specify/memory/constitution.md). The load-bearing

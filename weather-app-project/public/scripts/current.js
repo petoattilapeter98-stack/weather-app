@@ -85,6 +85,47 @@ export function isObservationStale(ageMs) {
 }
 
 /**
+ * How now compares with the same clock hour on the previous day.
+ *
+ * Magnitude and direction are separated deliberately, rather than returning one
+ * signed number and testing its sign at the far end. `Math.round(-0.5)` is `-0`,
+ * which `===` calls equal to `0`, `Object.is` calls different, and `String()`
+ * renders as `"0"`. A signed representation would make the just-under-half-a-
+ * degree-colder case depend on which of those three a later reader assumed, and
+ * the way it fails is to reach the label as a direction with a zero magnitude —
+ * "0° colder than at this time yesterday", the one sentence FR-004 exists to
+ * prevent (005 data-model §2).
+ *
+ * The difference is rounded **once, at the end**, never by rounding the two
+ * temperatures first. 39.4 and 38.6 both display as 39° in the panel, yet differ
+ * by 0.8 — a whole degree. Rounding the operands gives 0 and the wrong sentence;
+ * rounding the difference is what makes SC-003 true.
+ *
+ * Says nothing about provenance, and must not: both temperatures are the pinned
+ * model's output rather than measurements (research R2/R3, FR-020).
+ *
+ * @param {unknown} current a CurrentConditions, or anything
+ * @returns {{direction: 'warmer'|'colder'|'same', degrees: number} | null}
+ *   null when either temperature is unusable. `degrees` is a non-negative
+ *   integer, and is 0 if and only if `direction` is 'same'.
+ */
+export function temperatureComparison(current) {
+  const now = current?.temperature;
+  const before = current?.previousTemperature;
+
+  if (!isFiniteNumber(now) || !isFiniteNumber(before)) return null;
+
+  const delta = now - before;
+  const degrees = Math.round(Math.abs(delta));
+
+  // Below half a degree the panel's own digits cannot show the difference, so
+  // claiming one would assert a precision the page does not display (FR-004).
+  if (degrees === 0) return { direction: 'same', degrees: 0 };
+
+  return { direction: delta > 0 ? 'warmer' : 'colder', degrees };
+}
+
+/**
  * The two conditions whose sprite genuinely differs after dark.
  *
  * Rain, snow, fog, overcast and thunder read identically at night and reuse

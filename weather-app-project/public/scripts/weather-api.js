@@ -47,6 +47,24 @@ export const FORECAST_URL =
   ',wind_speed_10m,wind_direction_10m,is_day' +
   '&timezone=Europe%2FBudapest' +
   '&forecast_days=7' +
+  // One extra day of history, for the "compared to yesterday" line alone (005
+  // FR-008). It rides this request rather than a second one: the count stays at
+  // one (Constitution IV) and the host stays the single origin the deployed CSP
+  // permits, which is the trap that would pass every local test and fail
+  // silently in production (DC-001).
+  //
+  // Measured 2026-08-05: +1,406 bytes, 11,573 -> 12,979 (+12%). Not
+  // `past_hours=24`, which ignores `forecast_days` and returns 408 hourly
+  // records (24,780 bytes); and not `past_hours=24&forecast_hours=168`, which is
+  // the same size as this but turns the hourly array from whole calendar days
+  // into a rolling window governed by two interacting parameters — an assumption
+  // `hoursByDate` and the day loop both rest on (005 research R4).
+  //
+  // **These values are not measurements.** Four models return four different
+  // temperatures for the same past hour (38.7-39.8 °C on 2026-08-04T14:00), which
+  // a measurement could not do. They are the pinned model's hindcast, so nothing
+  // rendered from them may claim to be observed (005 FR-020, research R2).
+  '&past_days=1' +
   // Pinned deliberately. Without `models=`, Open-Meteo serves its `best_match`
   // auto-selection, which at this location runs +2.9 °C warm overnight — it
   // reported 30 °C at 04:00 against an observed 22 °C, and sat above every one
@@ -253,13 +271,15 @@ function hourlyFrom(hourly, index, time) {
  * reading whose temperature is null still produces an object here; omitting the
  * panel is the render layer's call (data-model §7).
  */
-function currentFrom(current) {
+function currentFrom(current, hourly) {
   if (!current || typeof current !== 'object' || Array.isArray(current)) {
     return null;
   }
 
+  const time = datetimeOrNull(current.time);
+
   return {
-    time: datetimeOrNull(current.time),
+    time,
     condition: conditionFromCode(current.weather_code),
     isDay: dayFlagOrNull(current.is_day),
     temperature: numberOrNull(current.temperature_2m),
@@ -267,7 +287,11 @@ function currentFrom(current) {
     windSpeed: numberOrNull(current.wind_speed_10m),
     windDirection: numberOrNull(current.wind_direction_10m),
     precipitation: numberOrNull(current.precipitation),
-    humidity: numberOrNull(current.relative_humidity_2m)
+    humidity: numberOrNull(current.relative_humidity_2m),
+    // The baseline for the comparison line, and nothing else — never rendered
+    // as a value in its own right (005 data-model §1). Null is ordinary: it
+    // means no line, not a failure.
+    previousTemperature: previousDayTemperature(hourly, time)
   };
 }
 
@@ -313,6 +337,110 @@ function hoursByDate(hourly) {
   return byDate;
 }
 
+/**
+ * The first of the seven days the page shows: the provider's current date.
+ *
+ * This used to be `toUtcMs(daily.time[0])`, and that was only ever correct
+ * because nothing had asked the payload to start anywhere but today. `past_days=1`
+ * asks exactly that — verified 2026-08-05, the daily block goes from 7 rows
+ * starting today to 8 rows starting yesterday — and row zero would have walked
+ * the window back a day: yesterday through day five, yesterday flagged as today,
+ * the seventh day dropped, and no error anywhere (005 FR-012, research R1).
+ *
+ * Three sources, most authoritative first:
+ *
+ *   1. `current.time` — the provider's own statement of now, already in its own
+ *      frame, so no offset arithmetic is needed.
+ *   2. `fetchedAtMs` shifted by `utc_offset_seconds` — the same frame, rebuilt.
+ *      Never the visitor's local date: a reader in Tokyo would start the window
+ *      a day ahead of Tata, invisibly to anyone testing from Budapest.
+ *   3. `daily.time[0]` — the old behaviour, for a payload that carries neither.
+ *
+ * Deliberately *not* a check for whether `past_days` was requested, and not a
+ * slice of the daily arrays before parsing. Both couple this parser to the shape
+ * of the URL, and the next parameter change breaks them again (research R1).
+ *
+ * @returns {number | null} UTC epoch ms for the start date, or null if no source works
+ */
+function startOfWindow(rawJson, daily, fetchedAtMs) {
+  const stamp = rawJson.current?.time;
+  if (typeof stamp === 'string' && ISO_LOCAL_DATETIME.test(stamp)) {
+    const ms = toUtcMs(stamp.slice(0, 10));
+    if (ms !== null) return ms;
+  }
+
+  const offsetSeconds = numberOrNull(rawJson.utc_offset_seconds);
+  if (offsetSeconds !== null && numberOrNull(fetchedAtMs) !== null) {
+    const ms = toUtcMs(toIsoDate(fetchedAtMs + offsetSeconds * 1000));
+    if (ms !== null) return ms;
+  }
+
+  return toUtcMs(daily.time[0]);
+}
+
+/**
+ * The widest range the planet has recorded, give or take: -89.2 °C at Vostok,
+ * +56.7 °C at Furnace Creek.
+ *
+ * The job here is to catch a sentinel — a -9999 where a reading should be — not
+ * to second-guess the weather (005 FR-005). A bound narrow enough to be
+ * interesting would eventually reject a real record-breaking day, which is
+ * precisely the day a visitor would most want the comparison.
+ */
+const PLAUSIBLE_MIN_C = -90;
+const PLAUSIBLE_MAX_C = 60;
+
+/**
+ * The temperature at the same clock hour on the previous day, or null.
+ *
+ * Extracted here because this is the only place the previous day's hourly
+ * records are in hand — they belong to a date no day in the window asks for, so
+ * `hoursByDate` groups them under a key nothing reads and they are dropped. One
+ * number is carried forward; the other 23 are not (005 data-model §1).
+ *
+ * The hour is **floored, never rounded to nearest**. An observation at 23:45
+ * rounds to 00:00, and 00:00 minus a day is *today* — so a line that says
+ * "yesterday" would name a record dated today, for fifteen minutes out of every
+ * hour at the day boundary. Flooring always lands on the previous calendar day.
+ * It costs at most 59 minutes of precision against nearest-hour's 30 and buys a
+ * label that is always true (005 research R5, FR-007).
+ *
+ * Date arithmetic runs on the date string in the provider's frame, never by
+ * building a Date from the provider's stamp and subtracting 24 hours in the
+ * visitor's. `toUtcMs` anchors to UTC midnight, where a day is always exactly
+ * 24 hours, so Hungary's two clock-change days cannot shift the target hour.
+ * Where that hour genuinely does not exist — the spring-forward gap — no record
+ * matches and no line is shown, which is the honest answer for an hour that did
+ * not happen (005 research R6).
+ *
+ * @param {unknown} hourly the raw hourly block
+ * @param {string | null} currentTime the observation's own stamp, already validated
+ * @returns {number | null}
+ */
+function previousDayTemperature(hourly, currentTime) {
+  if (typeof currentTime !== 'string' || !ISO_LOCAL_DATETIME.test(currentTime)) return null;
+  if (!hourly || typeof hourly !== 'object' || !Array.isArray(hourly.time)) return null;
+
+  const todayMs = toUtcMs(currentTime.slice(0, 10));
+  if (todayMs === null) return null;
+
+  const target = `${toIsoDate(todayMs - DAY_MS)}T${currentTime.slice(11, 13)}:00`;
+
+  // Compared on the first 16 characters so a stamp carrying seconds still
+  // matches. Never a neighbouring hour, never a daily aggregate, never
+  // interpolated: a comparison against a different time of day is a different
+  // claim, and a silently different one (005 FR-007).
+  const index = hourly.time.findIndex(
+    (value) => typeof value === 'string' && value.slice(0, 16) === target
+  );
+  if (index === -1) return null;
+
+  const value = numberOrNull(elementAt(hourly.temperature_2m, index));
+  if (value === null) return null;
+
+  return value >= PLAUSIBLE_MIN_C && value <= PLAUSIBLE_MAX_C ? value : null;
+}
+
 function placeholderDay(date, isToday) {
   return {
     date,
@@ -355,9 +483,9 @@ export function normalizeForecast(rawJson, fetchedAtMs) {
     throw failed(new Error('payload has no daily.time array'));
   }
 
-  const startMs = toUtcMs(daily.time[0]);
+  const startMs = startOfWindow(rawJson, daily, fetchedAtMs);
   if (startMs === null) {
-    throw failed(new Error('payload has an unparseable first date'));
+    throw failed(new Error('payload gives no usable current date'));
   }
 
   // Index the days the provider actually sent, then walk seven consecutive
@@ -409,7 +537,7 @@ export function normalizeForecast(rawJson, fetchedAtMs) {
     utcOffsetSeconds: numberOrNull(rawJson.utc_offset_seconds),
     // Optional throughout, exactly like `hourly`. Null renders the page as it
     // stood before this feature (FR-010, FR-012).
-    current: currentFrom(rawJson.current),
+    current: currentFrom(rawJson.current, rawJson.hourly),
     days
   };
 }

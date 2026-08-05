@@ -113,6 +113,42 @@ export function temperatureLabel(celsius) {
 }
 
 /**
+ * The panel's comparison sentence, e.g. "3° colder than at this time yesterday".
+ *
+ * "at this time yesterday", not "than yesterday". The shorter form reads as a
+ * comparison against the day as a whole — its high, or its general character —
+ * which is a different and unsupported claim (005 FR-003).
+ *
+ * Says nothing about provenance: not "measured", not "observed", not "actual".
+ * The previous day's value is the pinned model's hindcast rather than a reading
+ * from an instrument, and so is the present one (005 research R2/R3, FR-020).
+ *
+ * The one formatter in this file that returns `null` instead of `NO_VALUE`.
+ * Every other one fills a labelled cell that must not collapse to nothing; this
+ * one's absence removes an element rather than emptying it, because FR-005
+ * forbids a placeholder, a dash, or a reserved gap where the line would be.
+ *
+ * @param {unknown} comparison from `temperatureComparison`
+ * @returns {string | null} null passes straight through, so the caller has one
+ *   absence check rather than two
+ */
+export function comparisonLabel(comparison) {
+  const direction = comparison?.direction;
+  const degrees = comparison?.degrees;
+
+  // Enforced rather than assumed: `degrees === 0` iff `direction === 'same'` is
+  // the invariant that keeps "0° warmer" unreachable (005 data-model §2).
+  if (direction === 'same') {
+    return degrees === 0 ? 'About the same as at this time yesterday' : null;
+  }
+
+  if (direction !== 'warmer' && direction !== 'colder') return null;
+  if (!isUsableNumber(degrees) || !Number.isInteger(degrees) || degrees <= 0) return null;
+
+  return `${degrees}° ${direction} than at this time yesterday`;
+}
+
+/**
  * Relative freshness for the FR-013 stamp, e.g. "Updated 5 minutes ago".
  *
  * @param {unknown} fetchedAtMs epoch ms

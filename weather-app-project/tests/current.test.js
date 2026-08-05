@@ -5,6 +5,7 @@ import {
   spriteForCurrent,
   observationAgeMs,
   isObservationStale,
+  temperatureComparison,
   STALE_AFTER_MS
 } from '../public/scripts/current.js';
 import { CATEGORIES, conditionFromCode } from '../public/scripts/weather-codes.js';
@@ -243,5 +244,141 @@ describe('isObservationStale (FR-011)', () => {
     assert.equal(isObservationStale(observationAgeMs('2026-08-04T16:00', 7200, now)), true);
     assert.equal(isObservationStale(observationAgeMs('2026-08-04T16:45', 7200, now)), false);
     assert.equal(isObservationStale(observationAgeMs(null, 7200, now)), false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 005 — temperatureComparison
+// ---------------------------------------------------------------------------
+
+/** A CurrentConditions carrying only the two fields the comparison reads. */
+function reading(temperature, previousTemperature) {
+  return { temperature, previousTemperature };
+}
+
+describe('temperatureComparison — direction and magnitude (005 FR-002)', () => {
+  test('warmer when now exceeds the previous day', () => {
+    assert.deepEqual(temperatureComparison(reading(20, 15)), {
+      direction: 'warmer',
+      degrees: 5
+    });
+  });
+
+  test('colder when the previous day exceeded now', () => {
+    assert.deepEqual(temperatureComparison(reading(12, 15)), {
+      direction: 'colder',
+      degrees: 3
+    });
+  });
+
+  test('degrees is a magnitude, never signed', () => {
+    const { degrees } = temperatureComparison(reading(-8, 4));
+    assert.equal(degrees, 12);
+    assert.ok(degrees > 0, 'a colder reading must still report a positive magnitude');
+  });
+
+  test('a sign change across the two days is not a special case', () => {
+    assert.deepEqual(temperatureComparison(reading(2, -3)), {
+      direction: 'warmer',
+      degrees: 5
+    });
+    assert.deepEqual(temperatureComparison(reading(-3, 2)), {
+      direction: 'colder',
+      degrees: 5
+    });
+  });
+
+  test('works across freezing without doubling a sign', () => {
+    assert.deepEqual(temperatureComparison(reading(0, -6)), {
+      direction: 'warmer',
+      degrees: 6
+    });
+  });
+});
+
+describe('temperatureComparison — rounds the difference, not the operands (005 SC-003)', () => {
+  test('39.4 against 38.6 is a whole degree, though both display as 39°', () => {
+    // The case that decides the rounding order. Rounding each operand first
+    // gives 39 and 39 — a difference of zero and the sentence "about the same",
+    // contradicting a real 0.8 °C change.
+    assert.deepEqual(temperatureComparison(reading(39.4, 38.6)), {
+      direction: 'warmer',
+      degrees: 1
+    });
+  });
+
+  test('a half-degree colder rounds to one, and never to -0', () => {
+    const result = temperatureComparison(reading(38.6, 39.1));
+    assert.deepEqual(result, { direction: 'colder', degrees: 1 });
+    assert.ok(Object.is(result.degrees, 1), 'must be 1, not -1 or -0');
+  });
+
+  test('a difference just under half a degree is "about the same"', () => {
+    assert.deepEqual(temperatureComparison(reading(20.2, 19.9)), {
+      direction: 'same',
+      degrees: 0
+    });
+  });
+
+  test('identical readings are "about the same"', () => {
+    assert.deepEqual(temperatureComparison(reading(17.5, 17.5)), {
+      direction: 'same',
+      degrees: 0
+    });
+  });
+
+  test('degrees is 0 if and only if the direction is "same"', () => {
+    // The invariant that keeps "0° warmer" unreachable (data-model §2).
+    for (let now = -20; now <= 20; now += 0.1) {
+      const result = temperatureComparison(reading(now, 0));
+      if (result === null) continue;
+      const isSame = result.direction === 'same';
+      assert.equal(
+        result.degrees === 0,
+        isSame,
+        `broken at ${now}: ${JSON.stringify(result)}`
+      );
+      assert.ok(Number.isInteger(result.degrees) && result.degrees >= 0);
+    }
+  });
+});
+
+describe('temperatureComparison — absence (005 FR-005)', () => {
+  test('is null when the previous day is unavailable', () => {
+    assert.equal(temperatureComparison(reading(20, null)), null);
+  });
+
+  test('is null when there is no current temperature', () => {
+    assert.equal(temperatureComparison(reading(null, 15)), null);
+  });
+
+  test('is null for a reading that is not an object', () => {
+    for (const value of [null, undefined, 'warm', 42, []]) {
+      assert.equal(temperatureComparison(value), null);
+    }
+  });
+
+  test('is null for non-finite temperatures', () => {
+    for (const value of [NaN, Infinity, -Infinity, '20']) {
+      assert.equal(temperatureComparison(reading(value, 15)), null);
+      assert.equal(temperatureComparison(reading(20, value)), null);
+    }
+  });
+
+  test('a genuine zero on either side is a value, not an absence', () => {
+    assert.deepEqual(temperatureComparison(reading(0, 5)), {
+      direction: 'colder',
+      degrees: 5
+    });
+    assert.deepEqual(temperatureComparison(reading(5, 0)), {
+      direction: 'warmer',
+      degrees: 5
+    });
+  });
+
+  test('never throws, whatever it is handed', () => {
+    for (const value of [{}, { temperature: {} }, Object.create(null), () => {}]) {
+      assert.doesNotThrow(() => temperatureComparison(value));
+    }
   });
 });

@@ -37,6 +37,15 @@ deliberately rather than by accident.
   false claim — precisely the failure feature 004 exists to prevent. See DC-005. If verification shows the
   past values are model-derived, the response is to soften the line's wording to what is true, not to drop
   the feature and not to leave the wording as-is.
+
+  *Resolved 2026-08-05 during planning: they are **model-derived**.* Four models return four different
+  temperatures for the same past hour — 38.7 °C to 39.8 °C — which a measurement could not do. FR-020
+  therefore applies: the line says nothing about provenance. The comparison itself survives, and on
+  stronger ground than expected, because the *current* values turn out to be model-derived too (same test,
+  38.6 °C to 39.8 °C for one instant). Both sides come from one model in one response, so their difference
+  is a coherent quantity rather than the gap between an instrument and a model. See `research.md` R2 and R3
+  — and note that R3 leaves feature 004's "observed conditions" framing needing a look, which is out of
+  scope here and deliberately not acted on.
 - Q: What difference is small enough to be "about the same"? → A: **A difference that rounds to zero whole
   degrees.** The panel already presents temperature in whole degrees, so a 0.4° difference is invisible to
   the visitor in the numbers they can see; stating it as a difference would have the page claim a precision
@@ -47,6 +56,14 @@ deliberately rather than by accident.
   against a remembered day remembers a time of day, not an elapsed interval. Anchoring on the observation's
   own timestamp rather than on the visitor's clock keeps the comparison correct for someone reading Tata's
   weather from another timezone, and matches how 004 already derives the panel's stamp.
+
+  *Amended 2026-08-05 during planning; was "the hour nearest", now "the hour containing".* The nearest-hour
+  rule is wrong at one end of the day. An observation at 23:45 rounds to 00:00, and 00:00 minus a day is
+  **today** — so the line would name a record dated today while saying "yesterday", for fifteen minutes out
+  of every hour at the day boundary. Flooring to the containing hour always lands on the previous calendar
+  day. It costs at most 59 minutes of temporal precision against nearest-hour's 30, and buys a label that
+  is always true, which is the trade this page makes everywhere else. See `research.md` R5, which works the
+  difference through on live data: the two rules produced two different sentences from the same instant.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -189,10 +206,11 @@ part of the current-conditions panel and reads as a complete statement.
   unusable, or implausible.
 - **FR-006**: System MUST omit the line whenever the current-conditions panel itself is omitted. The line has
   no independent existence outside the panel.
-- **FR-007**: System MUST select the previous day's reading by matching the time of day of the current
-  observation's own timestamp, in Tata local time, using the source's own labelling of time. It MUST NOT
-  derive the matching time from the visitor's clock or timezone, and MUST NOT substitute a different hour,
-  a daily aggregate, or an interpolated value when the matching one is absent.
+- **FR-007**: System MUST select the previous day's reading by taking the hour *containing* the current
+  observation's own timestamp, in Tata local time, and stepping back one calendar day, using the source's
+  own labelling of time. It MUST NOT derive the matching time from the visitor's clock or timezone, MUST
+  NOT round to a nearer hour that would fall on a different calendar day, and MUST NOT substitute a
+  different hour, a daily aggregate, or an interpolated value when the matching one is absent.
 - **FR-008**: System MUST retrieve the previous day's values in the same single data retrieval that already
   populates the panel, the forecast bar, the daily detail and the hourly strip, from the same source and the
   same host. It MUST NOT add a second request, and MUST NOT retrieve them from any other host (see
