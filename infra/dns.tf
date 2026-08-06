@@ -5,6 +5,11 @@
 # written into it — including the ACM validation CNAME — never resolve and
 # certificate validation hangs until it times out.
 #
+# The site is a subdomain, and this is the PARENT zone: weather.wisebeers.com's
+# records live in the wisebeers.com zone. Giving the subdomain its own zone is
+# the same trap one level down — it would need an NS delegation from the parent
+# to resolve, and without one the validation CNAME goes nowhere.
+#
 # Selected by id, not by name: while a duplicate zone exists a name lookup is
 # ambiguous and fails the plan.
 data "aws_route53_zone" "site" {
@@ -47,7 +52,7 @@ resource "aws_acm_certificate_validation" "site" {
   validation_record_fqdns = [for record in aws_route53_record.cert_validation : record.fqdn]
 }
 
-resource "aws_route53_record" "apex_a" {
+resource "aws_route53_record" "site_a" {
   zone_id = data.aws_route53_zone.site.zone_id
   name    = var.domain_name
   type    = "A"
@@ -59,7 +64,7 @@ resource "aws_route53_record" "apex_a" {
   }
 }
 
-resource "aws_route53_record" "apex_aaaa" {
+resource "aws_route53_record" "site_aaaa" {
   zone_id = data.aws_route53_zone.site.zone_id
   name    = var.domain_name
   type    = "AAAA"

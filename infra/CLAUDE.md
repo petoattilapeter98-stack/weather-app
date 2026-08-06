@@ -33,12 +33,19 @@ terraform validate
 
 ## Gotchas that have already bitten
 
-- **Never create an `aws_route53_zone` for the site domain.** Route 53 Registrar already made
-  one and the domain is delegated to it. A second zone for the same name gets different
-  nameservers, so the ACM validation CNAME written into it never resolves publicly and
+- **Never create an `aws_route53_zone`, for the site domain or its parent.** Route 53 Registrar
+  already made one and the domain is delegated to it. A second zone for the same name gets
+  different nameservers, so the ACM validation CNAME written into it never resolves publicly and
   `aws_acm_certificate_validation` hangs until it times out. This cost a failed apply once.
   The zone is an input: `var.hosted_zone_id`, selected by id because a by-name lookup is
   ambiguous whenever a duplicate exists.
+
+- **`domain_name` is the FQDN, `hosted_zone_id` is the parent zone.** The site serves from
+  `weather.wisebeers.com`, whose records live in the `wisebeers.com` zone. Do not add a zone for
+  the subdomain — without an NS delegation from the parent nothing in it resolves, which is the
+  previous point one level down. The apex is deliberately unused by this stack; do not point it
+  at the distribution. When checking delegation, `dig NS` the parent — the subdomain has no NS
+  records of its own and an empty answer there is correct.
 
 - The CSP in `cdn.tf` must keep `connect-src https://api.open-meteo.com` — that is the API the
   page fetches from in `../weather-app-project/public/scripts/weather-api.js`. Dropping it

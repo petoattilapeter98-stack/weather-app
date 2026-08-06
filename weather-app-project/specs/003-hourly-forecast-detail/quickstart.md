@@ -217,7 +217,7 @@ After deploy, open the live site and check the browser console.
 see DC-001. The fix is in the application code, not the CSP.
 
 ```bash
-curl -sI https://wisebeers.com | grep -i content-security-policy
+curl -sI https://weather.wisebeers.com | grep -i content-security-policy
 ```
 
 *(DC-001, DC-003)*

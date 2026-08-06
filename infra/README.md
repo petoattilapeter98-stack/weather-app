@@ -4,7 +4,7 @@ Terraform for hosting [`weather-app-project/public/`](../weather-app-project/pub
 14-file, 132 KB static site with no build step — on a custom domain over HTTPS.
 
 ```
-Route 53 (apex A + AAAA alias)
+Route 53 (A + AAAA alias for weather.wisebeers.com, in the wisebeers.com zone)
    └── CloudFront  ── OAC ──▶  S3 bucket (private)
          └── ACM cert (us-east-1)
 ```
@@ -43,10 +43,18 @@ the ACM validation CNAME, never resolve, and `aws_acm_certificate_validation` ha
 times out. The zone is therefore selected by `hosted_zone_id`, by id rather than by name
 because a name lookup is ambiguous while a duplicate zone exists.
 
-Sanity check before applying — these two must agree:
+**Why the site is a subdomain served from the parent zone.** `domain_name` is
+`weather.wisebeers.com`, but `hosted_zone_id` is the zone for `wisebeers.com`, which is where
+the subdomain's A, AAAA and validation records are written. A subdomain does not need its own
+zone, and giving it one is the trap above one level down: the new zone would need an NS
+delegation from the parent before anything in it resolved. The apex is left free — it has no
+records from this stack and does not serve the site.
+
+Sanity check before applying — these two must agree, and the `dig` is on the **parent** domain,
+since a subdomain that is not separately delegated has no NS records of its own:
 
 ```bash
-dig +short NS your-domain.example
+dig +short NS wisebeers.com
 aws route53 get-hosted-zone --id "$(terraform output -raw ...)" --query 'DelegationSet.NameServers'
 ```
 
@@ -102,10 +110,11 @@ CloudFront distribution. That is normal.
 
 **4. Confirm delegation.** The `name_servers` output must match what the domain actually
 delegates to. If they differ, `hosted_zone_id` points at the wrong zone and certificate
-validation will hang.
+validation will hang. Query the **parent** domain — `dig NS weather.wisebeers.com` returns
+nothing, which is correct and not a failure.
 
 ```bash
-dig +short NS your-domain.example
+dig +short NS wisebeers.com
 terraform output name_servers
 ```
 
@@ -148,8 +157,8 @@ deploy from a different branch, change `github_deploy_branch` and re-apply.
 ## Verifying a deploy
 
 ```bash
-curl -sI https://your-domain.example        # 200, plus HSTS and CSP headers
-curl -sI http://your-domain.example         # 301 to https
+curl -sI https://weather.wisebeers.com      # 200, plus HSTS and CSP headers
+curl -sI http://weather.wisebeers.com       # 301 to https
 curl -sI "https://$(terraform output -raw site_bucket).s3.us-west-2.amazonaws.com/index.html"
                                             # 403 — the origin is not publicly reachable
 ```
