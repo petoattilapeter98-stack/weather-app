@@ -59,10 +59,23 @@ aws route53 get-hosted-zone --id "$(terraform output -raw ...)" --query 'Delegat
 ```
 
 **Why a strict CSP.** `public/index.html` has no inline `<script>` or `<style>` — one
-`src`-based module tag and that is all — so nothing needs `unsafe-inline`. The one non-`self`
-allowance is `connect-src https://api.open-meteo.com`, which is where
-`public/scripts/weather-api.js` fetches the forecast. Remove it and the page loads but never
-shows weather.
+`src`-based module tag and that is all — so nothing needs `unsafe-inline`. The only non-`self`
+allowances are two `connect-src` hosts, both Open-Meteo:
+
+- `https://api.open-meteo.com` — the forecast, fetched by `public/scripts/weather-api.js`.
+  Remove it and the page loads but never shows weather.
+- `https://geocoding-api.open-meteo.com` — the city search, fetched by
+  `public/scripts/geocode.js`. Remove it and the forecast still works but no search ever
+  returns a result.
+
+**Why the geocoding host is listed separately.** It is a different origin, so the forecast
+allowance does not cover it — and there is no endpoint on the permitted host that would avoid
+the need (`api.open-meteo.com/v1/search` returns 404, checked 2026-08-07). The trap worth
+knowing: the local dev server (`npm run serve`) sends no CSP at all, so a search feature built
+without this line works perfectly in development and fails for every visitor in production,
+with the only evidence a console message nobody is watching. That is why this allowance ships
+and applies *before* the application code that depends on it, rather than alongside it. Verify
+with `curl -sI https://weather.wisebeers.com/ | grep -i content-security-policy`.
 
 **Why every deploy invalidates.** The site has no bundler and no content hashing, so
 `styles/theme.css` keeps its name across releases. CloudFront's `CachingOptimized` policy
