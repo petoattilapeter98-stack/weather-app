@@ -47,9 +47,13 @@ terraform validate
   at the distribution. When checking delegation, `dig NS` the parent — the subdomain has no NS
   records of its own and an empty answer there is correct.
 
-- The CSP in `cdn.tf` must keep `connect-src https://api.open-meteo.com` — that is the API the
-  page fetches from in `../weather-app-project/public/scripts/weather-api.js`. Dropping it
-  breaks the site silently in the browser console.
+- The CSP in `cdn.tf` must keep **both** `connect-src` hosts:
+  `https://api.open-meteo.com` (the forecast, fetched in
+  `../weather-app-project/public/scripts/weather-api.js`) and
+  `https://geocoding-api.open-meteo.com` (the city search, fetched in
+  `../weather-app-project/public/scripts/geocode.js`). Dropping either breaks the site silently
+  — the only symptom is a browser console message. Adding a host here must land and apply
+  *before* the code that calls it, because `npm run serve` sends no CSP and cannot catch this.
 - The site has no build step and no content hashing in filenames, so every deploy needs a
   CloudFront invalidation. Cache policy alone will serve stale files.
 - This directory is deliberately **not** spec-kit managed. Do not add `specs/` here; record

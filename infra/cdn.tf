@@ -11,8 +11,15 @@ data "aws_cloudfront_cache_policy" "optimized" {
 }
 
 # The site has no inline <script> or <style> — public/index.html loads one
-# module by src — so the CSP can stay strict. The one thing it must permit is
-# the Open-Meteo call in public/scripts/weather-api.js, hence connect-src.
+# module by src — so the CSP can stay strict. The two things it must permit are
+# both Open-Meteo, on two different hosts, hence connect-src:
+#
+#   api.open-meteo.com           the forecast, public/scripts/weather-api.js
+#   geocoding-api.open-meteo.com the city search, public/scripts/geocode.js
+#
+# The second host is a separate entry because it is a separate origin — there is
+# no wildcard here and there should not be. Dropping either breaks the site only
+# in the browser, with nothing server-side to notice.
 resource "aws_cloudfront_response_headers_policy" "site" {
   name    = "${var.project_name}-security-headers"
   comment = "HSTS, nosniff, referrer policy and a strict CSP for ${var.domain_name}"
@@ -26,7 +33,7 @@ resource "aws_cloudfront_response_headers_policy" "site" {
         "style-src 'self'",
         "font-src 'self'",
         "img-src 'self' data:",
-        "connect-src 'self' https://api.open-meteo.com",
+        "connect-src 'self' https://api.open-meteo.com https://geocoding-api.open-meteo.com",
         "base-uri 'none'",
         "form-action 'none'",
         "frame-ancestors 'none'",
