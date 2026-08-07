@@ -169,6 +169,12 @@ terraform validate
 
 Commit `.terraform.lock.hcl`. Never commit `terraform.tfvars`, `backend.hcl`, or state.
 
+[`.github/workflows/pr.yml`](../.github/workflows/pr.yml) runs those same three commands
+against this directory on every pull request, with `fmt -check` so it reports rather than
+rewrites. It stops there: `plan` needs AWS credentials, which no PR workflow gets — a fork's
+PR would then be able to read them — and `apply` stays the operator's call. The checks are
+advisory and do not block merging.
+
 ## Teardown
 
 ```bash

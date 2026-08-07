@@ -1,0 +1,80 @@
+name: PR checks
+
+# deploy.yml runs on push to main, which means it only tests a change after it is
+# already merged and shipping. This runs the same checks while the change is still
+# a proposal.
+#
+# pull_request, not pull_request_target: a PR from a fork must run without access
+# to repository secrets.
+on:
+  pull_request:
+    branches: [main]
+
+# Neither job needs write access to anything, and neither may mint an AWS token —
+# id-token lives in deploy.yml alone.
+permissions:
+  contents: read
+
+# Superseded runs are pointless once a new commit lands, so cancel them. This is
+# the opposite of deploy.yml, where cancelling mid-run could leave a half-synced
+# bucket.
+concurrency:
+  group: pr-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+# No paths filters on purpose. Both jobs finish in about a minute, and a filtered
+# job never reports at all on a PR that misses the filter — which silently breaks
+# the moment these are made required checks.
+jobs:
+  site:
+    name: Site tests
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      # Matches the version deploy.yml uses, so a green PR means a green deploy.
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # No install step — the project has zero dependencies by design.
+      - name: Run tests
+        working-directory: weather-app-project
+        run: npm test
+
+  terraform:
+    name: Terraform checks
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: infra
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      # terraform_wrapper wraps stdout and mangles output for no benefit here.
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+          terraform_wrapper: false
+
+      # -check reports drift and fails, rather than rewriting files in a runner
+      # where the change would be thrown away.
+      - name: Check formatting
+        run: terraform fmt -check -recursive
+
+      # -backend=false skips the S3 backend, which needs AWS credentials this
+      # workflow deliberately does not have. It is still required before validate.
+      - name: Initialise without the backend
+        run: terraform init -backend=false
+
+      # validate is the whole point: it is the only check that works without
+      # credentials. plan needs them, and apply is the operator's call.
+      - name: Validate the configuration
+        run: terraform validate
