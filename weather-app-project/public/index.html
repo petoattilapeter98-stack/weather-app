@@ -198,6 +198,50 @@
         <h1 class="masthead__title">Tata Weather</h1>
         <p class="masthead__location">Tata, Hungary</p>
         <p class="masthead__subtitle">The next 7 days</p>
+
+        <!--
+          City search (006 FR-001). Static markup rather than rendered by
+          JavaScript, because it must be visible on load and this page has no
+          build step — what ships is what runs.
+
+          A real <form>, not a bare input with a click handler: it supplies
+          Enter-to-submit, the mobile keyboard's "Go" key, and implicit
+          submission with no key handling written by hand (FR-019,
+          Constitution V). The submit handler calls preventDefault, so the
+          deployed CSP's `form-action 'none'` never engages — and if the module
+          fails to load, that directive stops the form navigating away and
+          losing the page instead.
+        -->
+        <search class="search-region">
+          <form class="search" id="city-search">
+            <label class="search__label" for="city-search-input">Search for a city</label>
+            <div class="search__controls">
+              <input
+                class="search__input"
+                id="city-search-input"
+                name="city"
+                type="text"
+                autocomplete="off"
+                autocorrect="off"
+                spellcheck="false"
+                enterkeyhint="search"
+                placeholder="Vienna, Tokyo, Tata…"
+                aria-describedby="search-status"
+              />
+              <button class="search__submit" type="submit">Search</button>
+            </div>
+          </form>
+
+          <!--
+            The outcome of a search — searching, a match count, nothing found,
+            or a failure (FR-013, FR-018, SC-008). Deliberately outside
+            #forecast-root, which carries its own aria-live: nesting one live
+            region inside another makes announcements unpredictable.
+          -->
+          <p class="search__status" id="search-status" role="status" aria-live="polite"></p>
+
+          <ul class="search__results" id="search-results" hidden></ul>
+        </search>
       </header>
 
       <main

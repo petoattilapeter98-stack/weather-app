@@ -29,7 +29,8 @@ import {
   locationLabel,
   localTimeLabel,
   pageTitle,
-  pageDescription
+  pageDescription,
+  matchLabel
 } from './place.js';
 
 function el(tag, className, text) {
@@ -739,4 +740,70 @@ export function renderIdentity(place = DEFAULT_PLACE) {
 
   const location = document.querySelector('.masthead__location');
   if (location) location.textContent = locationLabel(place);
+}
+
+/**
+ * The search results list, or nothing (006 FR-005, FR-006).
+ *
+ * Each match is a real <button>, for the same reason the day controls are:
+ * native buttons are keyboard-operable and focusable with no roving-tabindex
+ * machinery (FR-019). The index is carried in a data attribute so one delegated
+ * listener can resolve a click back to a Place.
+ *
+ * **Nothing is ever auto-selected**, including when exactly one place comes
+ * back (FR-005). "Tata" alone matches 21 settlements, so picking the first
+ * would confidently show Moroccan weather to someone who meant Hungary — and a
+ * single result is not proof of a single meaning, only of a narrow query.
+ *
+ * The list is emptied and hidden when there are no places, so it never occupies
+ * space or holds a stale match a visitor could still tab to.
+ */
+export function renderResults(resultsEl, places = []) {
+  if (!resultsEl) return;
+
+  resultsEl.replaceChildren();
+
+  if (places.length === 0) {
+    resultsEl.hidden = true;
+    return;
+  }
+
+  places.forEach((place, index) => {
+    const item = el('li', 'search__result');
+
+    const button = el('button', 'search__match');
+    button.type = 'button';
+    button.dataset.placeIndex = String(index);
+    // textContent, never innerHTML — place names are provider data.
+    button.textContent = matchLabel(place);
+    // The country is what distinguishes same-named places, and it is already in
+    // the label, so the accessible name needs nothing added (FR-018).
+
+    item.append(button);
+    resultsEl.append(item);
+  });
+
+  resultsEl.hidden = false;
+}
+
+/**
+ * What happened to the last search (006 FR-010, FR-011, FR-013, FR-018).
+ *
+ * One line of text in a region marked `role="status"`, so every outcome is
+ * announced without the visitor having to hunt for it (SC-008). The state is
+ * also written to a data attribute, which is what lets the stylesheet
+ * distinguish the three by more than colour (VS-003).
+ *
+ * Writing an empty string clears both the text and the announcement, which is
+ * what a chosen match does.
+ *
+ * @param {HTMLElement} statusEl
+ * @param {string} state one of searching | empty | failed | too-short | ok | idle
+ * @param {string} [message] the visitor-facing text
+ */
+export function renderSearchStatus(statusEl, state, message = '') {
+  if (!statusEl) return;
+
+  statusEl.dataset.state = state;
+  statusEl.textContent = message;
 }
