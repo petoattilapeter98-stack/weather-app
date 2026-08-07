@@ -569,3 +569,124 @@ body {
 .hour--chosen.hour--past {
   opacity: 1;
 }
+
+/* --- City search --------------------------------------------------------- */
+
+.search__label {
+  color: var(--ink-dim);
+}
+
+/* Hard edges, flat fills, no gradient and no smoothing — the same construction
+   as the day cards, so the bar reads as part of the masthead rather than as a
+   control bolted above it (006 VS-001). */
+.search__input {
+  font-family: var(--pixel);
+  font-size: 0.62rem;
+  color: var(--ink);
+  background-color: var(--bg);
+  border: 2px solid var(--edge-light);
+  border-radius: 0;
+  appearance: none;
+}
+
+.search__input::placeholder {
+  color: var(--ink-dim);
+  opacity: 1;
+}
+
+.search__input:focus-visible {
+  outline: 2px solid var(--ink-accent);
+  outline-offset: 2px;
+}
+
+.search__submit {
+  font-family: var(--pixel);
+  font-size: 0.62rem;
+  color: var(--ink);
+  background-color: var(--bg-panel);
+  border: 2px solid var(--edge-light);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.search__submit:hover {
+  background-color: var(--bg-panel-lit);
+}
+
+.search__submit:focus-visible {
+  outline: 2px solid var(--ink-accent);
+  outline-offset: 2px;
+}
+
+.search__match {
+  font-family: var(--pixel);
+  color: var(--ink);
+  background-color: var(--bg-panel);
+  border: 2px solid var(--edge-dark);
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.search__match:hover {
+  background-color: var(--bg-panel-lit);
+  border-color: var(--edge-light);
+}
+
+.search__match:focus-visible {
+  outline: 2px solid var(--ink-accent);
+  outline-offset: 2px;
+}
+
+/*
+  The three outcomes are distinguished by a leading glyph as well as by colour
+  (006 VS-003) — greyscale, colour-blindness and a dimmed screen all leave the
+  glyph readable. `::before` rather than text in the DOM so the announced string
+  stays clean prose.
+*/
+.search__status {
+  color: var(--ink-dim);
+}
+
+.search__status[data-state='searching']::before {
+  content: '· · · ';
+}
+
+.search__status[data-state='empty'] {
+  color: var(--ink-accent);
+}
+
+.search__status[data-state='empty']::before,
+.search__status[data-state='too-short']::before {
+  content: '? ';
+}
+
+.search__status[data-state='too-short'] {
+  color: var(--ink-accent);
+}
+
+.search__status[data-state='failed'] {
+  color: var(--warn);
+}
+
+.search__status[data-state='failed']::before {
+  content: '! ';
+}
+
+.search__status[data-state='ok'] {
+  color: var(--today);
+}
+
+.search__status[data-state='ok']::before {
+  content: '> ';
+}
+
+/*
+  The focus destination after a city is chosen (006 FR-019a). It is not a tab
+  stop, so this outline only ever appears when focus was moved programmatically
+  — which is exactly the moment a keyboard visitor needs to see where they
+  landed.
+*/
+.current:focus-visible {
+  outline: 2px solid var(--ink-accent);
+  outline-offset: 4px;
+}

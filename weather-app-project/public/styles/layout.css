@@ -670,3 +670,82 @@ body {
     gap: 0 0.5rem;
   }
 }
+
+/* --- City search --------------------------------------------------------- */
+
+/* Sits inside the masthead (006 FR-001, VS-001), separated from the weather
+   content below by a rule as well as by spacing — VS-002 requires the boundary
+   to be perceivable by more than colour. */
+.search-region {
+  display: block;
+  margin-top: 1.25rem;
+  padding-top: 1.1rem;
+  border-top: 2px solid var(--edge-dark);
+}
+
+.search__label {
+  display: block;
+  font-size: 0.6rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 0.6rem;
+}
+
+/* Wraps to two rows below ~26rem so the input keeps a usable width at 320px
+   rather than sharing the row down to a few characters (FR-020, SC-007). */
+.search__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+}
+
+.search__input {
+  flex: 1 1 12rem;
+  min-width: 0;
+  max-width: 22rem;
+  padding: 0.6rem 0.7rem;
+}
+
+.search__submit {
+  flex: 0 0 auto;
+  padding: 0.6rem 1rem;
+}
+
+/* One line, always present in the DOM so its role="status" is live before the
+   first search rather than being announced as new content (FR-018). */
+.search__status {
+  min-height: 1.2em;
+  margin-top: 0.7rem;
+  font-size: 0.62rem;
+  line-height: 1.7;
+  text-align: center;
+}
+
+.search__status:empty {
+  min-height: 0;
+  margin-top: 0;
+}
+
+.search__results {
+  list-style: none;
+  margin: 0.75rem auto 0;
+  padding: 0;
+  max-width: 26rem;
+  display: grid;
+  gap: 0.4rem;
+  text-align: left;
+}
+
+.search__match {
+  display: block;
+  width: 100%;
+  padding: 0.55rem 0.7rem;
+  font-size: 0.62rem;
+  line-height: 1.7;
+  text-align: left;
+  /* Wraps rather than truncating: the country is what distinguishes one match
+     from another, so clipping it defeats the list (VS-004). */
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

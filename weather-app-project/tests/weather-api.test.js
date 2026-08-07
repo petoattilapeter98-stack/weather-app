@@ -4,9 +4,22 @@ import assert from 'node:assert/strict';
 import {
   normalizeForecast,
   ForecastError,
-  FORECAST_URL,
+  forecastUrl,
   FORECAST_DAYS
 } from '../public/scripts/weather-api.js';
+import { DEFAULT_PLACE, placeKey } from '../public/scripts/place.js';
+
+/**
+ * The URL as it is built for the default place.
+ *
+ * `FORECAST_URL` became `forecastUrl(place)` in 006, but every assertion below
+ * about fields, the pinned model, day counts and the absence of credentials is
+ * a statement about the *invariant* part of the request, which no place can
+ * vary. Deriving the constant here keeps that coverage exactly as it was and
+ * confines the change to the coordinates — which the 006 suite at the end of
+ * this file covers separately.
+ */
+const FORECAST_URL = forecastUrl(DEFAULT_PLACE);
 
 const FETCHED_AT = Date.UTC(2026, 6, 31, 10, 0, 0);
 
@@ -36,7 +49,10 @@ describe('FORECAST_URL', () => {
     assert.equal(url.origin + url.pathname, 'https://api.open-meteo.com/v1/forecast');
     assert.equal(url.searchParams.get('latitude'), '47.65289');
     assert.equal(url.searchParams.get('longitude'), '18.31838');
-    assert.equal(url.searchParams.get('timezone'), 'Europe/Budapest');
+    // `auto` since 006: the zone follows the coordinates rather than being
+    // fixed to Hungary. For the default place it resolves to Europe/Budapest,
+    // so nothing the visitor sees on the default page changes (006 FR-009).
+    assert.equal(url.searchParams.get('timezone'), 'auto');
     assert.equal(url.searchParams.get('forecast_days'), '7');
     assert.equal(url.searchParams.get('models'), 'gfs_seamless');
     assert.equal(
@@ -91,9 +107,11 @@ describe('normalizeForecast — the happy path', () => {
     assert.equal(set.days.length, 7);
   });
 
-  test('carries the fixed location and source attribution', () => {
+  test('carries the requested place and source attribution', () => {
     const set = normalizeForecast(wellFormedPayload(), FETCHED_AT);
-    assert.equal(set.location, 'Tata, Hungary');
+    // `location: 'Tata, Hungary'` became the Place itself in 006, so every
+    // surface that names the city has one source (006 FR-008a, data-model §3).
+    assert.deepEqual(set.place, DEFAULT_PLACE);
     assert.equal(set.sourceName, 'Open-Meteo');
     assert.equal(set.fetchedAt, FETCHED_AT);
   });
@@ -1227,5 +1245,112 @@ describe('previousTemperature (005 FR-007)', () => {
     const set = normalizeForecast(payload, FETCHED_AT);
     assert.equal(set.current.previousTemperature, null);
     assert.equal(set.days.length, FORECAST_DAYS);
+  });
+});
+
+describe('forecastUrl — the request varies by place, and only by place (006)', () => {
+  const TOKYO = { name: 'Tokyo', country: 'Japan', latitude: 35.6895, longitude: 139.6917 };
+  const LIMA = { name: 'Lima', country: 'Peru', latitude: -12.0464, longitude: -77.0428 };
+
+  test('carries the given coordinates', () => {
+    const url = new URL(forecastUrl(TOKYO));
+    assert.equal(url.searchParams.get('latitude'), '35.6895');
+    assert.equal(url.searchParams.get('longitude'), '139.6917');
+  });
+
+  test('carries negative coordinates unmangled', () => {
+    const url = new URL(forecastUrl(LIMA));
+    assert.equal(url.searchParams.get('latitude'), '-12.0464');
+    assert.equal(url.searchParams.get('longitude'), '-77.0428');
+  });
+
+  test('asks the provider to resolve the timezone from those coordinates (FR-009)', () => {
+    // The whole of FR-009 rests on this one parameter: the provider pre-shifts
+    // every stamp into the selected place's own local time, which is the frame
+    // every existing time path in the page already reads.
+    assert.equal(new URL(forecastUrl(TOKYO)).searchParams.get('timezone'), 'auto');
+    assert.equal(new URL(forecastUrl(LIMA)).searchParams.get('timezone'), 'auto');
+  });
+
+  test('never names a fixed timezone for any place', () => {
+    for (const place of [DEFAULT_PLACE, TOKYO, LIMA]) {
+      assert.doesNotMatch(forecastUrl(place), /Budapest/);
+    }
+  });
+
+  test('keeps every other parameter identical across places', () => {
+    // The invariant half of the request. If a place could vary the field lists
+    // or the model, a searched city could silently render fewer values than
+    // Tata does — the failure mode DC-005 was written about.
+    const a = new URL(forecastUrl(TOKYO)).searchParams;
+    const b = new URL(forecastUrl(LIMA)).searchParams;
+
+    for (const key of ['daily', 'hourly', 'current', 'forecast_days', 'past_days', 'models', 'timezone']) {
+      assert.equal(a.get(key), b.get(key), `${key} differs between places`);
+      assert.equal(a.get(key), new URL(FORECAST_URL).searchParams.get(key));
+    }
+  });
+
+  test('keeps the model pinned for every place (DC-005, research R1)', () => {
+    // Verified live at five locations spanning +10 to -5; the pin returns a
+    // complete payload at all of them, so it is not narrowed for distant places.
+    for (const place of [DEFAULT_PLACE, TOKYO, LIMA]) {
+      assert.equal(new URL(forecastUrl(place)).searchParams.get('models'), 'gfs_seamless');
+    }
+  });
+
+  test('differs between two places only in latitude and longitude', () => {
+    const differing = [];
+    const a = new URL(forecastUrl(TOKYO)).searchParams;
+    const b = new URL(forecastUrl(LIMA)).searchParams;
+
+    for (const [key, value] of a) {
+      if (b.get(key) !== value) differing.push(key);
+    }
+
+    assert.deepEqual(differing.sort(), ['latitude', 'longitude']);
+  });
+
+  test('carries no credential of any kind, for any place', () => {
+    assert.doesNotMatch(forecastUrl(TOKYO), /key|token|apikey|secret/i);
+  });
+
+  test('is built from the same digits placeKey uses (FR-015a)', () => {
+    // If these two conversions ever disagreed, a saved copy would be filed
+    // under a key that does not describe the request that produced it.
+    const url = new URL(forecastUrl(TOKYO));
+    assert.equal(
+      `${url.searchParams.get('latitude')},${url.searchParams.get('longitude')}`,
+      placeKey(TOKYO)
+    );
+  });
+});
+
+describe('normalizeForecast — the place travels with the set (006 FR-008a)', () => {
+  const VIENNA = { name: 'Vienna', country: 'Austria', region: 'Vienna', latitude: 48.20849, longitude: 16.37208 };
+
+  test('returns the place it was given', () => {
+    const set = normalizeForecast(wellFormedPayload(), FETCHED_AT, VIENNA);
+    assert.deepEqual(set.place, VIENNA);
+  });
+
+  test('defaults to Tata when no place is given', () => {
+    // Keeps every pre-006 call site and test correct without threading a place
+    // through it, and makes the default the one place needing no lookup.
+    assert.deepEqual(normalizeForecast(wellFormedPayload(), FETCHED_AT).place, DEFAULT_PLACE);
+  });
+
+  test('does not carry the old location string', () => {
+    const set = normalizeForecast(wellFormedPayload(), FETCHED_AT, VIENNA);
+    assert.equal(set.location, undefined);
+  });
+
+  test('normalises days identically whichever place is passed', () => {
+    const tata = normalizeForecast(wellFormedPayload(), FETCHED_AT);
+    const vienna = normalizeForecast(wellFormedPayload(), FETCHED_AT, VIENNA);
+    // FR-022: this feature changes what place the days describe, not how they
+    // are parsed.
+    assert.deepEqual(vienna.days, tata.days);
+    assert.equal(vienna.days.length, FORECAST_DAYS);
   });
 });

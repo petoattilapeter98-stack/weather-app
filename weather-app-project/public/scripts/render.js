@@ -24,6 +24,14 @@ import {
   NO_VALUE
 } from './format.js';
 import { spriteForCurrent, isObservationStale, temperatureComparison } from './current.js';
+import {
+  DEFAULT_PLACE,
+  locationLabel,
+  localTimeLabel,
+  pageTitle,
+  pageDescription,
+  matchLabel
+} from './place.js';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -202,6 +210,25 @@ function dayHeading(day) {
  * @returns {{currentEl: HTMLElement, detailEl: HTMLElement, hoursEl: HTMLElement,
  *   hourDetailEl: HTMLElement}} the four regions the other renderers write into
  */
+/*
+ * A note on the deferred `aria-live` flags, for 006 (research R10).
+ *
+ * `renderDetail` and `renderHourDetail` arm `aria-live` only *after* their
+ * region first holds content, guarded by a `dataset.live` flag, so a render the
+ * visitor did not ask for is not read aloud. A city switch re-runs this whole
+ * function, and the worry was that those flags would still be `'on'` from the
+ * visitor's earlier clicks — making both regions announce at once, on top of
+ * FR-019a's focus move: three overlapping announcements for anyone who had
+ * clicked a day before searching.
+ *
+ * It does not happen, and the reason is the `replaceChildren` below. Every
+ * region is a *new element* on every load, so the flags are absent by
+ * construction and both renderers take their first-render path again.
+ *
+ * That is a property of this function, not a coincidence — so if it is ever
+ * changed to reuse regions rather than rebuild them, the flags must be cleared
+ * explicitly or the defect appears, silently, for screen-reader users only.
+ */
 export function renderForecast(rootEl, forecastSet, { isStale = false } = {}) {
   rootEl.replaceChildren();
   setState(rootEl, 'ready', false);
@@ -221,6 +248,14 @@ export function renderForecast(rootEl, forecastSet, { isStale = false } = {}) {
   // about the panel. The masthead lives outside this root, so "between the
   // masthead and the bar" resolves to here (004 data-model §7).
   const current = el('section', 'current');
+  // The focus destination after a city is chosen (006 FR-019a). Focusable only
+  // programmatically, never a tab stop — the same device the hour panel already
+  // uses as a skip-link target, which is what keeps 004's FR-017 intact.
+  current.tabIndex = -1;
+  // Names the region even when the panel is empty, because a place with no
+  // current-conditions data still has to announce *which* place was loaded.
+  // `renderCurrent` overrides this with aria-labelledby when it has a heading.
+  current.setAttribute('aria-label', `Weather for ${forecastSet.place?.name ?? 'this place'}`);
   rootEl.append(current);
 
   const list = el('ul', 'forecast');
@@ -308,8 +343,9 @@ const CURRENT_ROWS = [
  * @param {HTMLElement} currentEl the region returned by `renderForecast`
  * @param {object|null} current a CurrentConditions, or null
  * @param {number|null} [ageMs] from `observationAgeMs`, for the FR-011 notice
+ * @param {object} [place] the Place being described, for the heading and stamp
  */
-export function renderCurrent(currentEl, current, ageMs = null) {
+export function renderCurrent(currentEl, current, ageMs = null, place = DEFAULT_PLACE) {
   currentEl.replaceChildren();
   delete currentEl.dataset.observedAt;
 
@@ -319,7 +355,7 @@ export function renderCurrent(currentEl, current, ageMs = null) {
   // that follows it (FR-016). A real heading rather than an aria-label: it is
   // useful to everyone, and it puts the panel in the document outline where a
   // screen-reader user can find it by heading navigation.
-  const heading = el('h2', 'current__heading', 'Right now in Tata');
+  const heading = el('h2', 'current__heading', `Right now in ${place.name}`);
   heading.id = CURRENT_HEADING_ID;
   currentEl.setAttribute('aria-labelledby', CURRENT_HEADING_ID);
   currentEl.append(heading);
@@ -379,7 +415,10 @@ export function renderCurrent(currentEl, current, ageMs = null) {
       'current__observed',
       observedAt === NO_VALUE
         ? 'Observation time unknown'
-        : `Observed at ${observedAt}, Tata local time`
+        // Named from the place, never from the provider's timezone
+        // abbreviation, which returns "GMT+9" rather than "JST" and would read
+        // as a bug (006 FR-008a, research R5).
+        : `Observed at ${observedAt}, ${localTimeLabel(place)}`
     )
   );
 
@@ -700,3 +739,98 @@ export function renderError(rootEl) {
 }
 
 export { NO_VALUE };
+
+/**
+ * Rename every surface that names the city (006 FR-008a, SC-011).
+ *
+ * Six of them, and the rule is all-or-nothing: while another place's weather is
+ * shown, none may still say Tata. The tab title is the one that would be easiest
+ * to forget and the most visible when wrong — it is how a visitor with many tabs
+ * open finds this one again.
+ *
+ * The `<meta>` description is set for consistency rather than for crawlers: the
+ * page is client-rendered, so a crawler sees the served default either way.
+ *
+ * Called on every render, including the first, where it writes back exactly the
+ * values `index.html` already ships — so the default page is unchanged.
+ *
+ * @param {object} place
+ */
+export function renderIdentity(place = DEFAULT_PLACE) {
+  document.title = pageTitle(place);
+
+  const description = document.querySelector('meta[name="description"]');
+  if (description) description.setAttribute('content', pageDescription(place));
+
+  const title = document.querySelector('.masthead__title');
+  if (title) title.textContent = `${place.name} Weather`;
+
+  const location = document.querySelector('.masthead__location');
+  if (location) location.textContent = locationLabel(place);
+}
+
+/**
+ * The search results list, or nothing (006 FR-005, FR-006).
+ *
+ * Each match is a real <button>, for the same reason the day controls are:
+ * native buttons are keyboard-operable and focusable with no roving-tabindex
+ * machinery (FR-019). The index is carried in a data attribute so one delegated
+ * listener can resolve a click back to a Place.
+ *
+ * **Nothing is ever auto-selected**, including when exactly one place comes
+ * back (FR-005). "Tata" alone matches 21 settlements, so picking the first
+ * would confidently show Moroccan weather to someone who meant Hungary — and a
+ * single result is not proof of a single meaning, only of a narrow query.
+ *
+ * The list is emptied and hidden when there are no places, so it never occupies
+ * space or holds a stale match a visitor could still tab to.
+ */
+export function renderResults(resultsEl, places = []) {
+  if (!resultsEl) return;
+
+  resultsEl.replaceChildren();
+
+  if (places.length === 0) {
+    resultsEl.hidden = true;
+    return;
+  }
+
+  places.forEach((place, index) => {
+    const item = el('li', 'search__result');
+
+    const button = el('button', 'search__match');
+    button.type = 'button';
+    button.dataset.placeIndex = String(index);
+    // textContent, never innerHTML — place names are provider data.
+    button.textContent = matchLabel(place);
+    // The country is what distinguishes same-named places, and it is already in
+    // the label, so the accessible name needs nothing added (FR-018).
+
+    item.append(button);
+    resultsEl.append(item);
+  });
+
+  resultsEl.hidden = false;
+}
+
+/**
+ * What happened to the last search (006 FR-010, FR-011, FR-013, FR-018).
+ *
+ * One line of text in a region marked `role="status"`, so every outcome is
+ * announced without the visitor having to hunt for it (SC-008). The state is
+ * also written to a data attribute, which is what lets the stylesheet
+ * distinguish the three by more than colour (VS-003).
+ *
+ * Writing an empty string clears both the text and the announcement, which is
+ * what a chosen match does.
+ *
+ * @param {HTMLElement} statusEl
+ * @param {string} state one of searching | empty | failed | too-short | ok | idle
+ * @param {string} [message] the visitor-facing text
+ */
+export function renderSearchStatus(statusEl, state, message = '') {
+  if (!statusEl) return;
+
+  statusEl.dataset.state = state;
+  statusEl.textContent = message;
+}

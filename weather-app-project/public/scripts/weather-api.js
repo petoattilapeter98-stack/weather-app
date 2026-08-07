@@ -9,12 +9,17 @@
  */
 
 import { conditionFromCode } from './weather-codes.js';
+import { DEFAULT_PLACE } from './place.js';
 
-/** Fixed location: Tata, Hungary. See research.md R2. */
-export const FORECAST_URL =
-  'https://api.open-meteo.com/v1/forecast' +
-  '?latitude=47.65289' +
-  '&longitude=18.31838' +
+/**
+ * Everything in the forecast request that does not depend on *where*.
+ *
+ * Split from the coordinates so that `forecastUrl` is three lines and this —
+ * thirty-odd fields, a pinned model, and the reasoning behind both — stays a
+ * constant that no call site can vary. Every place gets an identical request
+ * but for its latitude and longitude (006 contract § Forecast request).
+ */
+const FORECAST_PARAMS =
   // Twelve daily fields in one request. Every detail value is a *daily*
   // field, verified live against the endpoint on 2026-07-31, so selecting a
   // day later costs no second call (FR-010, Constitution IV).
@@ -45,7 +50,19 @@ export const FORECAST_URL =
   '&current=weather_code,temperature_2m,apparent_temperature' +
   ',relative_humidity_2m,precipitation' +
   ',wind_speed_10m,wind_direction_10m,is_day' +
-  '&timezone=Europe%2FBudapest' +
+  // `auto` resolves the zone from the coordinates above, so the provider
+  // pre-shifts every stamp into the *selected place's* local time and reports
+  // the offset it used in `utc_offset_seconds` (006 FR-009, research R5).
+  //
+  // This used to be a hard-coded `Europe/Budapest`, and every time path in the
+  // page was already written against the returned offset rather than against
+  // Hungary — which is why showing another city's times correctly costs no
+  // logic change in `clockOrNull`, `hoursByDate`, `format.clockLabel`,
+  // `observationAgeMs` or `currentHourLabel`.
+  //
+  // Not `timezone_abbreviation` for any label: it returns "GMT+9", never "JST"
+  // (research R5). The place's name is what the observation stamp uses.
+  '&timezone=auto' +
   '&forecast_days=7' +
   // One extra day of history, for the "compared to yesterday" line alone (005
   // FR-008). It rides this request rather than a second one: the count stays at
@@ -84,10 +101,33 @@ export const FORECAST_URL =
   // (004 research R1/R3). The pin stays.
   '&models=gfs_seamless';
 
+/**
+ * The forecast request for one place.
+ *
+ * The coordinates are interpolated with the same `String(number)` conversion
+ * `placeKey` uses, so a saved copy's key can never disagree with the request
+ * that produced it (006 FR-015a, data-model §5).
+ *
+ * Verified live 2026-08-07 at Tokyo, Sydney, Nairobi, Lima and Reykjavík: the
+ * pinned model returns 8 daily rows, 192 hourly rows, a complete current block
+ * and zero `uv_index` nulls at every one (006 research R1). The pin was chosen
+ * for its behaviour at a single site, so this was the one unknown that could
+ * have forced the feature to be built differently.
+ *
+ * @param {{latitude: number, longitude: number}} place
+ */
+export function forecastUrl(place) {
+  return (
+    'https://api.open-meteo.com/v1/forecast' +
+    `?latitude=${place.latitude}` +
+    `&longitude=${place.longitude}` +
+    FORECAST_PARAMS
+  );
+}
+
 export const FORECAST_DAYS = 7;
 export const REQUEST_TIMEOUT_MS = 10_000;
 
-const LOCATION_NAME = 'Tata, Hungary';
 const SOURCE_NAME = 'Open-Meteo';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -463,8 +503,9 @@ function placeholderDay(date, isToday) {
  *
  * @param {unknown} rawJson
  * @param {number} fetchedAtMs
+ * @param {object} [place] the Place this payload was requested for
  */
-export function normalizeForecast(rawJson, fetchedAtMs) {
+export function normalizeForecast(rawJson, fetchedAtMs, place = DEFAULT_PLACE) {
   if (!rawJson || typeof rawJson !== 'object' || Array.isArray(rawJson)) {
     throw failed();
   }
@@ -527,13 +568,20 @@ export function normalizeForecast(rawJson, fetchedAtMs) {
   }
 
   return {
-    location: LOCATION_NAME,
+    // The Place this set describes, replacing the hard-coded "Tata, Hungary"
+    // string. Every surface that names the city derives from it (006 FR-008a),
+    // and it is what a saved copy is keyed by (006 FR-015a).
+    place,
     sourceName: SOURCE_NAME,
     fetchedAt: fetchedAtMs,
     // The offset the provider labelled its hourly times with. Kept so "now" can
     // be computed in the same frame as the labels rather than in the visitor's
     // timezone (data-model §3). 004 is its second consumer: without it the
     // observation's age cannot be computed at all.
+    //
+    // With `timezone=auto` this is now the *selected* place's offset rather
+    // than Budapest's. Same type, same consumers, no logic change — they were
+    // written against the offset, not against Hungary (006 research R5).
     utcOffsetSeconds: numberOrNull(rawJson.utc_offset_seconds),
     // Optional throughout, exactly like `hourly`. Null renders the page as it
     // stood before this feature (FR-010, FR-012).
@@ -543,22 +591,26 @@ export function normalizeForecast(rawJson, fetchedAtMs) {
 }
 
 /**
- * Fetch and normalise the forecast for Tata.
+ * Fetch and normalise the forecast for one place.
  *
  * No custom headers: none are needed, and adding any would trigger a CORS
  * preflight for no benefit.
  *
+ * Exactly one request per place shown, which is what keeps the one recurring
+ * cost surface in this architecture flat (006 FR-017, SC-010, Constitution IV).
+ *
+ * @param {object} [place] defaults to Tata, so a session that never searches
+ *   makes precisely the request it made before this feature existed
  * @returns {Promise<object>} a ForecastSet
  * @throws {ForecastError} on any network, HTTP, or payload failure
  */
-export async function fetchForecast({
-  fetchImpl = globalThis.fetch,
-  nowMs = Date.now(),
-  timeoutMs = REQUEST_TIMEOUT_MS
-} = {}) {
+export async function fetchForecast(
+  place = DEFAULT_PLACE,
+  { fetchImpl = globalThis.fetch, nowMs = Date.now(), timeoutMs = REQUEST_TIMEOUT_MS } = {}
+) {
   let response;
   try {
-    response = await fetchImpl(FORECAST_URL, {
+    response = await fetchImpl(forecastUrl(place), {
       signal: AbortSignal.timeout(timeoutMs)
     });
   } catch (cause) {
@@ -577,5 +629,5 @@ export async function fetchForecast({
     throw failed(cause);
   }
 
-  return normalizeForecast(json, nowMs);
+  return normalizeForecast(json, nowMs, place);
 }
