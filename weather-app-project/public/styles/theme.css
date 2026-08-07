@@ -679,3 +679,14 @@ body {
 .search__status[data-state='ok']::before {
   content: '> ';
 }
+
+/*
+  The focus destination after a city is chosen (006 FR-019a). It is not a tab
+  stop, so this outline only ever appears when focus was moved programmatically
+  — which is exactly the moment a keyboard visitor needs to see where they
+  landed.
+*/
+.current:focus-visible {
+  outline: 2px solid var(--ink-accent);
+  outline-offset: 4px;
+}

@@ -237,24 +237,25 @@ async function start() {
   async function showPlace(place, token) {
     const cached = readCache(place);
     if (cached) {
-      if (token !== searchToken) return;
+      if (token !== searchToken) return false;
       show(cached);
-      return;
+      return true;
     }
 
     try {
       const forecastSet = await fetchForecast(place);
       writeCache(place, forecastSet);
-      if (token !== searchToken) return;
+      if (token !== searchToken) return false;
       show(forecastSet);
+      return true;
     } catch (error) {
       console.warn('[tata-weather] forecast unavailable:', error);
-      if (token !== searchToken) return;
+      if (token !== searchToken) return false;
 
       const stale = readStaleCache(place);
       if (stale) {
         show(stale, { isStale: true });
-        return;
+        return true;
       }
 
       // FR-012: name the city that failed, and leave the search bar usable so
@@ -265,6 +266,7 @@ async function start() {
         'failed',
         `We couldn't load the forecast for ${place.name}. Try again, or search for somewhere else.`
       );
+      return false;
     }
   }
 
@@ -345,12 +347,25 @@ async function start() {
     renderSearchStatus(statusEl, 'searching', `Loading the forecast for ${place.name}…`);
     if (searchInput) searchInput.value = '';
 
-    showPlace(place, token).then(() => {
+    showPlace(place, token).then((loaded) => {
       if (token !== searchToken) return;
-      // The outcome is now on the page and the focus has moved to it, so the
-      // status line has nothing left to say. Cleared rather than left reading
-      // "Loading…" forever.
+
+      // The outcome is now on the page, so the status line has nothing left to
+      // say. Cleared rather than left reading "Loading…" forever.
       if (statusEl?.dataset.state === 'searching') renderSearchStatus(statusEl, 'idle', '');
+
+      // FR-019a. The visitor's task in the list finished the moment they picked,
+      // and what they want next is to read the weather. Without this the list
+      // vanishes and focus falls to the body, stranding keyboard and
+      // screen-reader users at the top of the document with no signal that
+      // anything changed — a search that passes a mouse test and fails everyone
+      // else. The target is focusable only programmatically, so no new tab stop
+      // is added and 004's FR-017 still holds.
+      //
+      // Only on success: when the forecast failed, the page still shows the
+      // previous city, and the status line's role="status" announces the failure
+      // without focus being moved to weather that is not the visitor's.
+      if (loaded) currentEl?.focus();
     });
   });
 

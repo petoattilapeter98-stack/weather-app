@@ -210,6 +210,25 @@ function dayHeading(day) {
  * @returns {{currentEl: HTMLElement, detailEl: HTMLElement, hoursEl: HTMLElement,
  *   hourDetailEl: HTMLElement}} the four regions the other renderers write into
  */
+/*
+ * A note on the deferred `aria-live` flags, for 006 (research R10).
+ *
+ * `renderDetail` and `renderHourDetail` arm `aria-live` only *after* their
+ * region first holds content, guarded by a `dataset.live` flag, so a render the
+ * visitor did not ask for is not read aloud. A city switch re-runs this whole
+ * function, and the worry was that those flags would still be `'on'` from the
+ * visitor's earlier clicks — making both regions announce at once, on top of
+ * FR-019a's focus move: three overlapping announcements for anyone who had
+ * clicked a day before searching.
+ *
+ * It does not happen, and the reason is the `replaceChildren` below. Every
+ * region is a *new element* on every load, so the flags are absent by
+ * construction and both renderers take their first-render path again.
+ *
+ * That is a property of this function, not a coincidence — so if it is ever
+ * changed to reuse regions rather than rebuild them, the flags must be cleared
+ * explicitly or the defect appears, silently, for screen-reader users only.
+ */
 export function renderForecast(rootEl, forecastSet, { isStale = false } = {}) {
   rootEl.replaceChildren();
   setState(rootEl, 'ready', false);
@@ -229,6 +248,14 @@ export function renderForecast(rootEl, forecastSet, { isStale = false } = {}) {
   // about the panel. The masthead lives outside this root, so "between the
   // masthead and the bar" resolves to here (004 data-model §7).
   const current = el('section', 'current');
+  // The focus destination after a city is chosen (006 FR-019a). Focusable only
+  // programmatically, never a tab stop — the same device the hour panel already
+  // uses as a skip-link target, which is what keeps 004's FR-017 intact.
+  current.tabIndex = -1;
+  // Names the region even when the panel is empty, because a place with no
+  // current-conditions data still has to announce *which* place was loaded.
+  // `renderCurrent` overrides this with aria-labelledby when it has a heading.
+  current.setAttribute('aria-label', `Weather for ${forecastSet.place?.name ?? 'this place'}`);
   rootEl.append(current);
 
   const list = el('ul', 'forecast');

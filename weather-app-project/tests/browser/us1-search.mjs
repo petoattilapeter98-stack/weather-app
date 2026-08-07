@@ -384,7 +384,23 @@ async function main() {
 
         assert(forecastRequests.length === 2, `${forecastRequests.length} forecast requests`);
         assert(searchRequests.length === 1, `${searchRequests.length} search requests`);
-        return '2 forecasts (Tata + Vienna), 1 search, clicks free';
+
+        // FR-022: the panels behave the same for the new place, not just the
+        // default one. T014's gate proves this for Tata only.
+        const shape = await page.evaluate(() => ({
+          days: document.querySelectorAll('button[data-date]').length,
+          selected: document.querySelectorAll('.day--selected').length,
+          detail: (document.querySelector('[data-detail-region]')?.textContent ?? '').trim().length,
+          tiles: document.querySelectorAll('button[data-hour]').length,
+          nowMarks: document.querySelectorAll('.hour--now').length,
+          hourPanel: (document.getElementById('hour-detail')?.textContent ?? '').trim().length
+        }));
+        assert(shape.days === 7, `${shape.days} day buttons after the switch`);
+        assert(shape.selected === 1, `${shape.selected} days marked selected`);
+        assert(shape.detail > 0, 'the daily detail is empty after the switch');
+        assert(shape.tiles === 24, `${shape.tiles} hour tiles after the switch`);
+        assert(shape.hourPanel > 0, 'the hour panel is empty after the switch');
+        return `2 forecasts, 1 search, clicks free; ${shape.days} days / ${shape.tiles} tiles intact`;
       },
       { geocode: { vienna: [VIENNA] } }
     )
