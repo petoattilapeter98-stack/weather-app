@@ -24,6 +24,13 @@ import {
   NO_VALUE
 } from './format.js';
 import { spriteForCurrent, isObservationStale, temperatureComparison } from './current.js';
+import {
+  DEFAULT_PLACE,
+  locationLabel,
+  localTimeLabel,
+  pageTitle,
+  pageDescription
+} from './place.js';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -308,8 +315,9 @@ const CURRENT_ROWS = [
  * @param {HTMLElement} currentEl the region returned by `renderForecast`
  * @param {object|null} current a CurrentConditions, or null
  * @param {number|null} [ageMs] from `observationAgeMs`, for the FR-011 notice
+ * @param {object} [place] the Place being described, for the heading and stamp
  */
-export function renderCurrent(currentEl, current, ageMs = null) {
+export function renderCurrent(currentEl, current, ageMs = null, place = DEFAULT_PLACE) {
   currentEl.replaceChildren();
   delete currentEl.dataset.observedAt;
 
@@ -319,7 +327,7 @@ export function renderCurrent(currentEl, current, ageMs = null) {
   // that follows it (FR-016). A real heading rather than an aria-label: it is
   // useful to everyone, and it puts the panel in the document outline where a
   // screen-reader user can find it by heading navigation.
-  const heading = el('h2', 'current__heading', 'Right now in Tata');
+  const heading = el('h2', 'current__heading', `Right now in ${place.name}`);
   heading.id = CURRENT_HEADING_ID;
   currentEl.setAttribute('aria-labelledby', CURRENT_HEADING_ID);
   currentEl.append(heading);
@@ -379,7 +387,10 @@ export function renderCurrent(currentEl, current, ageMs = null) {
       'current__observed',
       observedAt === NO_VALUE
         ? 'Observation time unknown'
-        : `Observed at ${observedAt}, Tata local time`
+        // Named from the place, never from the provider's timezone
+        // abbreviation, which returns "GMT+9" rather than "JST" and would read
+        // as a bug (006 FR-008a, research R5).
+        : `Observed at ${observedAt}, ${localTimeLabel(place)}`
     )
   );
 
@@ -700,3 +711,32 @@ export function renderError(rootEl) {
 }
 
 export { NO_VALUE };
+
+/**
+ * Rename every surface that names the city (006 FR-008a, SC-011).
+ *
+ * Six of them, and the rule is all-or-nothing: while another place's weather is
+ * shown, none may still say Tata. The tab title is the one that would be easiest
+ * to forget and the most visible when wrong — it is how a visitor with many tabs
+ * open finds this one again.
+ *
+ * The `<meta>` description is set for consistency rather than for crawlers: the
+ * page is client-rendered, so a crawler sees the served default either way.
+ *
+ * Called on every render, including the first, where it writes back exactly the
+ * values `index.html` already ships — so the default page is unchanged.
+ *
+ * @param {object} place
+ */
+export function renderIdentity(place = DEFAULT_PLACE) {
+  document.title = pageTitle(place);
+
+  const description = document.querySelector('meta[name="description"]');
+  if (description) description.setAttribute('content', pageDescription(place));
+
+  const title = document.querySelector('.masthead__title');
+  if (title) title.textContent = `${place.name} Weather`;
+
+  const location = document.querySelector('.masthead__location');
+  if (location) location.textContent = locationLabel(place);
+}

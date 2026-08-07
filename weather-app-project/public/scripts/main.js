@@ -18,6 +18,7 @@
 
 import { readCache, readStaleCache, writeCache } from './cache.js';
 import { fetchForecast } from './weather-api.js';
+import { DEFAULT_PLACE } from './place.js';
 import { resolveSelectedDate } from './selection.js';
 import { hoursForDay, currentHourLabel, resolveChosenHour } from './hours.js';
 import { observationAgeMs } from './current.js';
@@ -25,6 +26,7 @@ import {
   renderLoading,
   renderForecast,
   renderCurrent,
+  renderIdentity,
   renderDetail,
   renderHours,
   renderHourDetail,
@@ -38,6 +40,11 @@ async function start() {
 
   renderLoading(root);
 
+  /**
+   * The place on screen. Starts as Tata on every load and is never persisted,
+   * exactly like the selected day and hour below (006 FR-002, SC-005).
+   */
+  let currentPlace = DEFAULT_PLACE;
   /** The visitor's current choice. Not persisted — a reload starts on today. */
   let selectedDate = null;
   /** The hour within that day. Also not persisted (data-model §6). */
@@ -112,6 +119,11 @@ async function start() {
    */
   function show(forecastSet, options) {
     currentDays = forecastSet.days;
+    currentPlace = forecastSet.place ?? currentPlace;
+    // Every surface that names the city, from the one place that knows it
+    // (006 FR-008a). On the first load this writes back exactly what
+    // index.html already ships, so the default page is unchanged.
+    renderIdentity(currentPlace);
     nowLabel = currentHourLabel(Date.now(), forecastSet.utcOffsetSeconds);
     ({ currentEl, detailEl, hoursEl, hourDetailEl } = renderForecast(
       root,
@@ -126,7 +138,8 @@ async function start() {
     renderCurrent(
       currentEl,
       forecastSet.current,
-      observationAgeMs(forecastSet.current?.time, forecastSet.utcOffsetSeconds)
+      observationAgeMs(forecastSet.current?.time, forecastSet.utcOffsetSeconds),
+      currentPlace
     );
     // FR-004 on first load; FR-015 on a refresh — one call covers both, and
     // the day-rollover fallback comes free.
@@ -182,22 +195,22 @@ async function start() {
     renderHourDetail(hourDetailEl, day, hour, hoursEl);
   });
 
-  const cached = readCache();
+  const cached = readCache(currentPlace);
   if (cached) {
     show(cached);
     return;
   }
 
   try {
-    const forecastSet = await fetchForecast();
-    writeCache(forecastSet);
+    const forecastSet = await fetchForecast(currentPlace);
+    writeCache(currentPlace, forecastSet);
     show(forecastSet);
   } catch (error) {
     // Detail goes to the console for debugging; the visitor sees only the
     // friendly message rendered below (FR-009).
     console.warn('[tata-weather] forecast unavailable:', error);
 
-    const stale = readStaleCache();
+    const stale = readStaleCache(currentPlace);
     if (stale) {
       show(stale, { isStale: true });
     } else {
