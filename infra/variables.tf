@@ -1,5 +1,5 @@
 variable "domain_name" {
-  description = "Apex domain the site is served from, e.g. tata-weather.example. No default on purpose."
+  description = "FQDN the site is served from, e.g. weather.tata-weather.example. No default on purpose."
   type        = string
 
   validation {
@@ -10,11 +10,14 @@ variable "domain_name" {
 
 variable "hosted_zone_id" {
   description = <<-EOT
-    Id of the EXISTING Route 53 hosted zone the domain is delegated to — the one
-    Route 53 Registrar created at registration, not a new one. Find it with:
-      aws route53 list-hosted-zones-by-name --dns-name <domain>
-    and cross-check that its NS record set matches `dig NS <domain>`. Picking the
-    wrong zone means ACM validation records go somewhere nothing resolves.
+    Id of the EXISTING Route 53 hosted zone that answers for domain_name — the
+    one Route 53 Registrar created at registration, not a new one. When
+    domain_name is a subdomain this is the PARENT zone; no zone is created for
+    the subdomain itself. Find it with:
+      aws route53 list-hosted-zones-by-name --dns-name <parent domain>
+    and cross-check that its NS record set matches `dig NS <parent domain>`.
+    Picking the wrong zone means ACM validation records go somewhere nothing
+    resolves.
   EOT
   type        = string
 
