@@ -20,9 +20,10 @@ import {
   windDirectionLabel,
   uvIndexLabel,
   clockLabel,
+  comparisonLabel,
   NO_VALUE
 } from './format.js';
-import { spriteForCurrent, isObservationStale } from './current.js';
+import { spriteForCurrent, isObservationStale, temperatureComparison } from './current.js';
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -339,6 +340,18 @@ export function renderCurrent(currentEl, current, ageMs = null) {
   currentEl.append(
     el('p', 'current__condition', current.condition?.label ?? NO_VALUE)
   );
+
+  // 005: one sentence annotating the headline, placed after the hero block and
+  // before the supporting values so it reads as a note on the temperature rather
+  // than as another row in the list below (VS-001).
+  //
+  // Appended only when there is something to say. Never an element with empty
+  // text: FR-005 forbids a placeholder, a dash, or a reserved gap, and an empty
+  // <p> still occupies a line box and still shifts everything under it.
+  const comparison = comparisonLabel(temperatureComparison(current));
+  if (comparison !== null) {
+    currentEl.append(el('p', 'current__comparison', comparison));
+  }
 
   const list = el('dl', 'current__list');
   for (const [label, format] of CURRENT_ROWS) {

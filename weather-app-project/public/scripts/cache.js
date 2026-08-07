@@ -16,6 +16,7 @@
 //   v2 -> v3  days gained `hours`    (003, data-model §5)
 //   v3 -> v4  forecast model pinned  (research R9)
 //   v4 -> v5  set gained `current`   (004, data-model §5)
+//   v5 -> v6  current gained `previousTemperature` (005, data-model §4)
 // Serving a stale-shaped entry would show an empty strip for up to the full
 // TTL — data that exists upstream but was cached before the feature shipped.
 //
@@ -23,8 +24,13 @@
 // *values* were wrong. Without it, anyone holding a warm cache keeps seeing the
 // biased temperatures for up to 30 minutes after the fix deploys. Discarding
 // those entries costs one refetch and is the whole point of the fix landing.
-export const CACHE_KEY = 'tata-weather-forecast-v5';
-export const SCHEMA_VERSION = 5;
+// v6 matters for a reason worth spelling out: a v5 entry has a `current` with no
+// `previousTemperature`, so it would render a panel that simply never shows the
+// comparison line — indistinguishable from "yesterday's reading was genuinely
+// unavailable", for up to the full TTL. That is the one outcome which has to
+// mean what it says (005 FR-018).
+export const CACHE_KEY = 'tata-weather-forecast-v6';
+export const SCHEMA_VERSION = 6;
 // Unchanged by 004. The "right now" panel discloses its age rather than being
 // refetched more often: shortening this is the only alternative that genuinely
 // makes the reading fresher, and it multiplies the one recurring cost this

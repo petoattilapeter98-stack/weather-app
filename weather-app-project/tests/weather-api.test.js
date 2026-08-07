@@ -997,3 +997,235 @@ describe('normalizeForecast — current conditions (004 FR-002)', () => {
     assert.equal(set.utcOffsetSeconds, 7200);
   });
 });
+
+// ---------------------------------------------------------------------------
+// 005 — the previous day, and the window it must not move
+// ---------------------------------------------------------------------------
+
+/**
+ * A payload shaped the way `past_days=1` shapes one: the daily and hourly blocks
+ * both begin *yesterday*, so `daily.time[0]` is no longer today.
+ */
+function pastDayPayload({ currentTime = '2026-07-31T13:45', hourTemps = {} } = {}) {
+  const days = [
+    '2026-07-30', // yesterday — the row that used to anchor the window
+    '2026-07-31',
+    '2026-08-01',
+    '2026-08-02',
+    '2026-08-03',
+    '2026-08-04',
+    '2026-08-05',
+    '2026-08-06'
+  ];
+
+  const time = [];
+  const temperature_2m = [];
+  for (const day of days) {
+    for (let h = 0; h < 24; h += 1) {
+      const stamp = `${day}T${String(h).padStart(2, '0')}:00`;
+      time.push(stamp);
+      temperature_2m.push(Object.hasOwn(hourTemps, stamp) ? hourTemps[stamp] : 18);
+    }
+  }
+
+  return {
+    utc_offset_seconds: 7200,
+    daily: {
+      time: days,
+      weather_code: days.map(() => 3),
+      temperature_2m_max: days.map(() => 30),
+      temperature_2m_min: days.map(() => 20)
+    },
+    hourly: { time, temperature_2m },
+    current: { time: currentTime, weather_code: 0, temperature_2m: 20, is_day: 1 }
+  };
+}
+
+describe('FORECAST_URL — the previous day (005 FR-008)', () => {
+  test('asks for exactly one past day, on the same single request', () => {
+    const url = new URL(FORECAST_URL);
+    assert.equal(url.searchParams.get('past_days'), '1');
+    assert.equal(url.host, 'api.open-meteo.com', 'must stay the one host the CSP permits');
+    assert.equal(url.searchParams.get('forecast_days'), '7', 'the forward window is unchanged');
+  });
+
+  test('does not reach for past_hours, which would balloon the hourly block', () => {
+    // research R4: past_hours=24 ignores forecast_days and returns 408 records.
+    const url = new URL(FORECAST_URL);
+    assert.equal(url.searchParams.get('past_hours'), null);
+    assert.equal(url.searchParams.get('forecast_hours'), null);
+  });
+});
+
+describe('the seven-day window is anchored on the provider’s today (005 FR-012)', () => {
+  test('a past_days-shaped payload still yields seven days starting today', () => {
+    const set = normalizeForecast(pastDayPayload(), FETCHED_AT);
+
+    assert.equal(set.days.length, FORECAST_DAYS);
+    assert.equal(set.days[0].date, '2026-07-31', 'must start today, not yesterday');
+    assert.equal(set.days[6].date, '2026-08-06', 'and must not drop the seventh day');
+    assert.ok(
+      !set.days.some((day) => day.date === '2026-07-30'),
+      'yesterday must never appear as a day of the forecast'
+    );
+  });
+
+  test('exactly one day is flagged as today, and it is today', () => {
+    const set = normalizeForecast(pastDayPayload(), FETCHED_AT);
+    const flagged = set.days.filter((day) => day.isToday);
+
+    assert.equal(flagged.length, 1);
+    assert.equal(flagged[0].date, '2026-07-31');
+  });
+
+  test('anchors on current.time when it is present', () => {
+    // daily.time[0] is 2026-07-30; current says it is the 31st. current wins.
+    const set = normalizeForecast(pastDayPayload(), FETCHED_AT);
+    assert.equal(set.days[0].date, '2026-07-31');
+  });
+
+  test('falls back to fetchedAt shifted by the provider offset when current is unusable', () => {
+    const payload = pastDayPayload();
+    payload.current = { time: 'not-a-timestamp', temperature_2m: 20 };
+    // FETCHED_AT is 10:00 UTC on the 31st; +7200s is 12:00 on the 31st.
+    const set = normalizeForecast(payload, FETCHED_AT);
+    assert.equal(set.days[0].date, '2026-07-31', 'must not fall back to daily.time[0]');
+  });
+
+  test('the offset is applied in the provider frame, not the visitor’s', () => {
+    // 23:30 UTC on the 31st is already 01:30 on 1 August in Tata. A visitor-frame
+    // calculation would start the window a day early, and be invisible to anyone
+    // testing from Budapest.
+    const payload = pastDayPayload();
+    delete payload.current;
+    const set = normalizeForecast(payload, Date.UTC(2026, 6, 31, 23, 30, 0));
+    assert.equal(set.days[0].date, '2026-08-01');
+  });
+
+  test('falls back to daily.time[0] when neither current nor offset is available', () => {
+    // The pre-005 behaviour, preserved exactly for a payload carrying neither.
+    const set = normalizeForecast(wellFormedPayload(), FETCHED_AT);
+    assert.equal(set.days[0].date, '2026-07-31');
+    assert.equal(set.days.length, FORECAST_DAYS);
+  });
+
+  test('throws only when no source yields a usable date', () => {
+    const payload = wellFormedPayload();
+    payload.daily.time = ['nonsense'];
+    assert.throws(() => normalizeForecast(payload, FETCHED_AT), ForecastError);
+  });
+});
+
+describe('previousTemperature (005 FR-007)', () => {
+  test('reads the matching clock hour on the previous day', () => {
+    const set = normalizeForecast(
+      pastDayPayload({ hourTemps: { '2026-07-30T13:00': 15.4 } }),
+      FETCHED_AT
+    );
+    assert.equal(set.current.previousTemperature, 15.4);
+  });
+
+  test('floors the observation to its hour rather than rounding to the nearest', () => {
+    // 13:45 rounds to 14:00. Flooring must take 13:00 — see the 23:45 case below
+    // for why "nearest" is not merely a different choice but a wrong one.
+    const set = normalizeForecast(
+      pastDayPayload({
+        currentTime: '2026-07-31T13:45',
+        hourTemps: { '2026-07-30T13:00': 11, '2026-07-30T14:00': 22 }
+      }),
+      FETCHED_AT
+    );
+    assert.equal(set.current.previousTemperature, 11, 'must floor to 13:00, not round to 14:00');
+  });
+
+  test('an observation at 23:45 still lands on yesterday, never on today', () => {
+    // The case that killed the nearest-hour rule (research R5): rounding 23:45 to
+    // 00:00 and stepping back a day lands on *today* at midnight, so the line
+    // would say "yesterday" about a record dated today.
+    const set = normalizeForecast(
+      pastDayPayload({
+        currentTime: '2026-07-31T23:45',
+        hourTemps: { '2026-07-30T23:00': 7, '2026-07-31T00:00': 99 }
+      }),
+      FETCHED_AT
+    );
+    assert.equal(set.current.previousTemperature, 7);
+  });
+
+  test('a genuine zero survives as zero', () => {
+    const set = normalizeForecast(
+      pastDayPayload({ hourTemps: { '2026-07-30T13:00': 0 } }),
+      FETCHED_AT
+    );
+    assert.equal(set.current.previousTemperature, 0, 'freezing is a value, not an absence');
+  });
+
+  test('never substitutes a neighbouring hour when the matching one is absent', () => {
+    const payload = pastDayPayload();
+    const index = payload.hourly.time.indexOf('2026-07-30T13:00');
+    payload.hourly.time.splice(index, 1);
+    payload.hourly.temperature_2m.splice(index, 1);
+
+    const set = normalizeForecast(payload, FETCHED_AT);
+    assert.equal(set.current.previousTemperature, null);
+  });
+
+  test('rejects a sentinel standing in for a reading', () => {
+    const set = normalizeForecast(
+      pastDayPayload({ hourTemps: { '2026-07-30T13:00': -9999 } }),
+      FETCHED_AT
+    );
+    assert.equal(set.current.previousTemperature, null);
+  });
+
+  test('rejects a value beyond either plausibility bound', () => {
+    for (const value of [-90.1, 60.1]) {
+      const set = normalizeForecast(
+        pastDayPayload({ hourTemps: { '2026-07-30T13:00': value } }),
+        FETCHED_AT
+      );
+      assert.equal(set.current.previousTemperature, null, `${value} should be rejected`);
+    }
+  });
+
+  test('keeps the extremes themselves, which are real records', () => {
+    for (const value of [-90, 60]) {
+      const set = normalizeForecast(
+        pastDayPayload({ hourTemps: { '2026-07-30T13:00': value } }),
+        FETCHED_AT
+      );
+      assert.equal(set.current.previousTemperature, value);
+    }
+  });
+
+  test('is null for a non-number, a null, and a missing hourly block', () => {
+    for (const value of [null, 'warm', undefined]) {
+      const set = normalizeForecast(
+        pastDayPayload({ hourTemps: { '2026-07-30T13:00': value } }),
+        FETCHED_AT
+      );
+      assert.equal(set.current.previousTemperature, null);
+    }
+
+    const noHourly = pastDayPayload();
+    delete noHourly.hourly;
+    assert.equal(normalizeForecast(noHourly, FETCHED_AT).current.previousTemperature, null);
+  });
+
+  test('is null when the observation carries no usable stamp', () => {
+    const set = normalizeForecast(
+      pastDayPayload({ currentTime: 'whenever' }),
+      FETCHED_AT
+    );
+    assert.equal(set.current.previousTemperature, null);
+  });
+
+  test('a payload with no previous day at all is a success, not a failure', () => {
+    // The state on any response that does not carry past_days — the line simply
+    // does not render (FR-005).
+    const payload = currentPayload();
+    const set = normalizeForecast(payload, FETCHED_AT);
+    assert.equal(set.current.previousTemperature, null);
+    assert.equal(set.days.length, FORECAST_DAYS);
+  });
+});

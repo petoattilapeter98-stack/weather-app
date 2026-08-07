@@ -432,10 +432,10 @@ describe('cache schema version (003)', () => {
 // ---------------------------------------------------------------------------
 
 describe('cache — schema v5 (004 FR-020, data-model §5)', () => {
-  test('the key and version moved together', () => {
-    assert.equal(CACHE_KEY, 'tata-weather-forecast-v5');
-    assert.equal(SCHEMA_VERSION, 5);
-  });
+  // Superseded by 005's v6 bump; the current-version assertion now lives in the
+  // "schema version (005)" block at the end of this file, so there is one place
+  // to change on the next bump rather than two that can disagree. The same move
+  // 004 made on 003's assertion.
 
   test('retention is unchanged at 30 minutes', () => {
     // 004 answers the staleness question by disclosing the observation's age,
@@ -514,5 +514,94 @@ describe('cache — schema v5 (004 FR-020, data-model §5)', () => {
     assert.equal(readBack.windSpeed, 0);
     assert.equal(readBack.humidity, null, 'a null must survive as null');
     assert.equal(readBack.apparent, -3.5);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 005 — schema v6
+//
+// `current` now carries `previousTemperature`. A v5 entry has the field missing
+// entirely, which would render a panel that never shows the comparison line —
+// indistinguishable from "yesterday's reading was genuinely unavailable", for up
+// to the full TTL. That is the one outcome which has to mean what it says.
+// ---------------------------------------------------------------------------
+
+describe('cache schema version (005)', () => {
+  test('the current version is 6, under the v6 key', () => {
+    assert.equal(SCHEMA_VERSION, 6);
+    assert.equal(CACHE_KEY, 'tata-weather-forecast-v6');
+  });
+
+  test('a v5 entry under the old key is invisible to the reader', () => {
+    globalThis.localStorage = makeStorage({
+      'tata-weather-forecast-v5': JSON.stringify({
+        schemaVersion: 5,
+        expiresAt: NOW + TTL_MS,
+        forecastSet: makeForecastSet()
+      })
+    });
+
+    assert.equal(readCache(NOW), null, 'fresh v5 entry must not be served');
+    assert.equal(readStaleCache(), null, 'stale v5 entry must not be served either');
+  });
+
+  test('a v5 entry sitting under the current key is rejected by version', () => {
+    globalThis.localStorage = makeStorage({
+      [CACHE_KEY]: JSON.stringify({
+        schemaVersion: 5,
+        expiresAt: NOW + TTL_MS,
+        forecastSet: makeForecastSet()
+      })
+    });
+
+    assert.equal(readCache(NOW), null);
+  });
+
+  test('a null previousTemperature is kept and served, not treated as corruption', () => {
+    // The ordinary state whenever the previous day is unavailable. Rejecting the
+    // entry would cost a refetch on every load for a line that is optional.
+    globalThis.localStorage = makeStorage();
+    const set = makeForecastSet();
+    set.current = {
+      time: '2026-07-31T12:00',
+      condition: { category: 'clear', label: 'Clear sky', spriteId: 'weather-clear' },
+      isDay: true,
+      temperature: 20,
+      apparent: 21,
+      windSpeed: 5,
+      windDirection: 180,
+      precipitation: 0,
+      humidity: 40,
+      previousTemperature: null
+    };
+    writeCache(set);
+
+    const readBack = readCache(NOW);
+    assert.ok(readBack, 'entry must be served');
+    assert.equal(readBack.current.previousTemperature, null);
+  });
+
+  test('previousTemperature survives the round trip, including a zero', () => {
+    globalThis.localStorage = makeStorage();
+    const set = makeForecastSet();
+    set.current = {
+      time: '2026-07-31T12:00',
+      condition: { category: 'clear', label: 'Clear sky', spriteId: 'weather-clear' },
+      isDay: true,
+      temperature: 0.5,
+      apparent: 0,
+      windSpeed: 0,
+      windDirection: 0,
+      precipitation: 0,
+      humidity: 80,
+      previousTemperature: 0
+    };
+    writeCache(set);
+
+    assert.equal(
+      readCache(NOW).current.previousTemperature,
+      0,
+      'zero must survive as zero, not collapse to null'
+    );
   });
 });

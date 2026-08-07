@@ -236,6 +236,21 @@ body {
   letter-spacing: 0.06em;
 }
 
+/* 005 VS-001. Sits in the hero column with the temperature it describes, so it
+   annotates that number rather than reading as another row in the list below.
+   Wrapping onto a second line at narrow widths is expected and fine; what is
+   not is pushing the hero temperature out of view, which is why this stays in
+   the flow rather than being absolutely positioned. */
+.current__comparison {
+  grid-column: 2;
+  font-size: 0.7rem;
+  line-height: 1.5;
+  margin-top: 0.35rem;
+  /* The one place in the panel that must be allowed to wrap: the sentence is
+     longer than any label, and `nowrap` here would overflow 320px. */
+  text-wrap: balance;
+}
+
 /* The five supporting values span the full width below the hero, so they read
    as subordinate to it rather than beside it. */
 .current__list {
@@ -299,7 +314,8 @@ body {
   }
 
   .current__temp,
-  .current__condition {
+  .current__condition,
+  .current__comparison {
     grid-column: 1;
   }
 

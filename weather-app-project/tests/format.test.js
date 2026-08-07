@@ -5,6 +5,7 @@ import {
   weekdayLabel,
   dateLabel,
   temperatureLabel,
+  comparisonLabel,
   lastUpdatedLabel,
   percentLabel,
   precipitationLabel,
@@ -297,6 +298,92 @@ describe('clockLabel', () => {
     ];
     for (const value of bad) {
       assert.equal(clockLabel(value), NO_VALUE, String(value));
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// 005 — comparisonLabel
+// ---------------------------------------------------------------------------
+
+describe('comparisonLabel (005 FR-002, FR-003, FR-004)', () => {
+  test('names the magnitude and the direction', () => {
+    assert.equal(
+      comparisonLabel({ direction: 'warmer', degrees: 3 }),
+      '3° warmer than at this time yesterday'
+    );
+    assert.equal(
+      comparisonLabel({ direction: 'colder', degrees: 12 }),
+      '12° colder than at this time yesterday'
+    );
+  });
+
+  test('spells out that the baseline is the same time of day (FR-003)', () => {
+    // "3° colder than yesterday" would read as a comparison against the day as a
+    // whole — its high, or its general character — which is a different claim.
+    const label = comparisonLabel({ direction: 'colder', degrees: 3 });
+    assert.match(label, /at this time yesterday/);
+  });
+
+  test('the "about the same" sentence carries no number at all (FR-004)', () => {
+    const label = comparisonLabel({ direction: 'same', degrees: 0 });
+    assert.equal(label, 'About the same as at this time yesterday');
+    assert.ok(!/\d/.test(label), 'a stated difference of zero contradicts itself');
+  });
+
+  test('claims nothing about provenance (FR-020)', () => {
+    // Both sides are the pinned model's output, not measurements (research R2/R3).
+    for (const comparison of [
+      { direction: 'warmer', degrees: 3 },
+      { direction: 'colder', degrees: 3 },
+      { direction: 'same', degrees: 0 }
+    ]) {
+      assert.ok(
+        !/measur|observ|actual/i.test(comparisonLabel(comparison)),
+        `provenance claim in: ${comparisonLabel(comparison)}`
+      );
+    }
+  });
+
+  test('null passes straight through, so the caller has one absence check', () => {
+    assert.equal(comparisonLabel(null), null);
+    assert.equal(comparisonLabel(undefined), null);
+  });
+
+  test('returns null rather than NO_VALUE — absence removes the element (FR-005)', () => {
+    // Every other formatter here fills a labelled cell that must not collapse.
+    // This one's absence removes an element, so a dash would be a placeholder
+    // exactly where FR-005 forbids one.
+    assert.equal(comparisonLabel(null), null);
+    assert.notEqual(comparisonLabel(null), NO_VALUE);
+  });
+
+  test('rejects a direction with a zero magnitude', () => {
+    // "0° warmer than at this time yesterday" is the sentence FR-004 exists to
+    // prevent; the invariant is enforced here as well as at the source.
+    assert.equal(comparisonLabel({ direction: 'warmer', degrees: 0 }), null);
+    assert.equal(comparisonLabel({ direction: 'colder', degrees: 0 }), null);
+  });
+
+  test('rejects "same" carrying a magnitude', () => {
+    assert.equal(comparisonLabel({ direction: 'same', degrees: 4 }), null);
+  });
+
+  test('rejects unknown directions and malformed magnitudes', () => {
+    assert.equal(comparisonLabel({ direction: 'hotter', degrees: 3 }), null);
+    assert.equal(comparisonLabel({ degrees: 3 }), null);
+    for (const degrees of [null, '3', NaN, Infinity, 1.5, -2]) {
+      assert.equal(
+        comparisonLabel({ direction: 'warmer', degrees }),
+        null,
+        `should reject degrees=${String(degrees)}`
+      );
+    }
+  });
+
+  test('never throws, whatever it is handed', () => {
+    for (const value of ['x', 42, [], Object.create(null), () => {}]) {
+      assert.doesNotThrow(() => comparisonLabel(value));
     }
   });
 });

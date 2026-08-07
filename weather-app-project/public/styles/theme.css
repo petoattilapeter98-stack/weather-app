@@ -284,6 +284,14 @@ body {
   text-transform: uppercase;
 }
 
+/* 005 VS-002/VS-003. Existing dim ink, no new colour. Warmer and colder are
+   carried entirely by the words — deliberately not a red/blue split, which
+   would be invisible to a visitor who cannot distinguish them and would be the
+   page's first use of colour to convey meaning on its own. */
+.current__comparison {
+  color: var(--ink-dim);
+}
+
 .current__list {
   border-top: 2px solid var(--edge-dark);
 }
