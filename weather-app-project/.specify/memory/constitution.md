@@ -1,20 +1,29 @@
 <!--
 Sync Impact Report
-- Version change: (none) → 1.0.0
-- Modified principles: N/A (initial adoption)
-- Added sections:
-  - Core Principles: I. Minimal Viable First, II. Static-Site, Client-Side Architecture,
-    III. Application Code Only (Infra Out of Scope), IV. Cost-Conscious by Design,
-    V. Simplicity Over Abstraction
-  - Technology & Hosting Constraints
-  - Development Workflow
-  - Governance
-- Removed sections: none (template placeholders replaced)
+- Version change: 1.0.0 → 1.1.0
+- Modified principles:
+  - III. Application Code Only (Infra Out of Scope)
+    → III. Application and Infrastructure Are Separately Tracked
+- Modified sections:
+  - Technology & Hosting Constraints (infra location corrected: `infra/` is in-repo)
+- Added sections: none
+- Removed sections: none
+- Reason: The original Principle III declared infrastructure out of scope "until infra work is
+  deliberately brought in as its own tracked effort". That condition has since been met — infra
+  now lives in `infra/` in this repository, with its own README, CLAUDE.md and CI checks — but
+  the text was never updated, and Technology & Hosting Constraints still asserted infra was
+  "tracked outside this repository", which had become false. Surfaced by the 006-city-search
+  analysis (finding C1), where a one-line CSP change was forced to log as a violation despite
+  being exactly the tracked-effort case the principle already carved out.
+- Classified MINOR, not MAJOR: the principle is not removed or reversed. Its anti-coupling rule
+  is unchanged and, if anything, sharper; only the precondition it always contained is now
+  recognised as satisfied.
 - Templates requiring updates:
-  - .specify/templates/plan-template.md ⚠ pending manual review (verify Constitution Check
-    section references match these 5 principles)
+  - .specify/templates/plan-template.md ✅ no principle-specific references found
   - .specify/templates/spec-template.md ✅ no principle-specific references found
   - .specify/templates/tasks-template.md ✅ no principle-specific references found
+- Downstream artifacts updated:
+  - specs/006-city-search/plan.md — Constitution Check row III, Complexity Tracking reframed
 - Follow-up TODOs: none
 -->
 
@@ -42,17 +51,27 @@ weather APIs, not via application-owned server logic.
 hosting path (e.g., static object storage plus a CDN) once the project is deployed, without
 provisioning or operating servers.
 
-### III. Application Code Only (Infra Out of Scope)
-This repository's active development covers application source code, build tooling, and
-tests. Cloud infrastructure provisioning, deployment pipelines, and hosting configuration are
-explicitly OUT of scope for day-to-day feature work in this repo until infra work is
-deliberately brought in as its own tracked effort. Code MUST NOT take on infra-specific
-dependencies (IaC templates, cloud SDKs wired into app logic, deployment scripts) as a
-side effect of unrelated feature work.
+### III. Application and Infrastructure Are Separately Tracked
+This repository holds both the application source (`weather-app-project/`) and the
+infrastructure that hosts it (`infra/`). They are developed as **separate tracked efforts with
+separate conventions**: application features go through the Spec Kit workflow; infrastructure
+changes go through Terraform plan-and-review with decisions recorded in `infra/README.md`, and
+are NOT Spec Kit-managed.
 
-**Rationale**: Keeping infrastructure concerns separate from application development lets the
-codebase evolve independently of hosting decisions, and avoids premature coupling to a
-specific AWS setup before it exists.
+Application code MUST NOT take on infra-specific dependencies — IaC templates, cloud SDKs wired
+into app logic, or deployment scripts under `public/`. The application MUST remain runnable and
+testable with no cloud account.
+
+A feature MAY require an infrastructure change. When it does, the plan MUST name it explicitly,
+and it MUST ship as its own commit under the infra conventions rather than inside a feature PR.
+A deployment prerequisite is not a code dependency.
+
+**Rationale**: The separation that matters is coupling, not location. Infrastructure lived
+outside this repository when this principle was written; it now lives in `infra/` as its own
+tracked effort — which is the condition the original principle itself named for infra work
+being in bounds. Keeping the two efforts distinct preserves the ability to change hosting
+without touching the application, while acknowledging that a static site's CSP and the API
+hosts it calls are genuinely coupled facts.
 
 ### IV. Cost-Conscious by Design
 Technical choices MUST remain compatible with the cheapest viable AWS static-hosting model
@@ -77,9 +96,9 @@ host, and fastest to change when complexity is added only when earned.
 The site MUST be buildable and runnable as static output suitable for AWS's lowest-cost
 static-hosting path (object storage + CDN class services); no principle in this document
 requires a specific framework or language, but any choice made MUST preserve static
-deployability. Actual AWS provisioning, IaC, and deployment configuration are tracked outside
-this repository's feature-development workflow (see Principle III) until that work is
-explicitly scoped in.
+deployability. Actual AWS provisioning, IaC, and deployment configuration live in `infra/` and
+are tracked outside this repository's *feature-development* workflow — they are not Spec
+Kit-managed (see Principle III).
 
 ## Development Workflow
 
@@ -105,4 +124,4 @@ All feature plans and reviews SHOULD verify alignment with the Core Principles a
 deviations MUST be justified explicitly in the relevant plan's Complexity Tracking rather than
 silently introduced.
 
-**Version**: 1.0.0 | **Ratified**: 2026-07-31 | **Last Amended**: 2026-07-31
+**Version**: 1.1.0 | **Ratified**: 2026-07-31 | **Last Amended**: 2026-08-07
